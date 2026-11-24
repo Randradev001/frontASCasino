@@ -28,8 +28,22 @@ const dateField = (name, label, options = {}) => ({
 
 const userSource = { source: 'usuarios', sourceApi: 'seguridad', valueField: 'UsuLogin', labelField: 'Usunom', lookup: true };
 const systemSource = { source: 'sistemas', sourceApi: 'seguridad', valueField: 'SistCod', labelField: 'SistNombre' };
-const moduleSource = { source: 'modulos', sourceApi: 'seguridad', valueField: 'Modcod', labelField: 'ModDes', lookup: true };
-const programSource = { source: 'programas', sourceApi: 'seguridad', valueField: 'ProgCod', labelField: 'ProgDes', lookup: true };
+const moduleSource = {
+  source: 'modulos',
+  sourceApi: 'seguridad',
+  valueField: 'Modcod',
+  labelField: 'ModDes',
+  lookup: true,
+  dependsOn: ['SistCod']
+};
+const programSource = {
+  source: 'programas',
+  sourceApi: 'seguridad',
+  valueField: 'ProgCod',
+  labelField: 'ProgDes',
+  lookup: true,
+  dependsOn: ['SistCod', 'Modcod']
+};
 const actionSource = { source: 'programaAcciones', sourceApi: 'seguridad', valueField: 'ProgOPCod', labelField: 'ProgOPDes', lookup: true };
 const roleSource = { source: 'roles', sourceApi: 'seguridad', valueField: 'ROLCod', labelField: 'ROLNombre' };
 
@@ -46,6 +60,25 @@ const userTypeOptions = [
 ];
 
 export const gxSecurityConfig = {
+  empresas: {
+    title: 'Empresas',
+    gxObject: 'Empresa',
+    table: 'G_Emp',
+    level: 1,
+    apiName: 'empresas',
+    primaryKey: ['GECODEMP'],
+    fields: [
+      numberField('GECODEMP', 'Codigo de empresa', { required: true, min: 1, width: 170 }),
+      textField('GERAZSOC', 'Razon social', 50, { required: true, flex: 1, minWidth: 260 }),
+      textField('GEgiro1', 'Giro', 40, { required: true, minWidth: 220 }),
+      numberField('GErut', 'RUT', { required: true, min: 1, width: 140 }),
+      textField('GEDv', 'DV', 1, { required: true, width: 90 }),
+      textField('GEdire', 'Direccion', 50, { required: true, minWidth: 240 }),
+      textField('GEregion', 'Region', 25, { required: true }),
+      textField('GeComuna', 'Comuna', 25, { required: true }),
+      numberField('GeEstado', 'Estado', { required: true, defaultValue: 1, width: 130, options: userStatusOptions })
+    ]
+  },
   usuarios: {
     title: 'Usuarios',
     gxObject: 'Usuarios',
@@ -164,7 +197,8 @@ export const gxSecurityConfig = {
     primaryKey: ['SistCod', 'Modcod', 'ProgCod'],
     filters: [
       { name: 'SistCod', label: 'Sistema', ...systemSource },
-      { name: 'Modcod', label: 'Modulo', ...moduleSource }
+      { name: 'Modcod', label: 'Modulo', ...moduleSource },
+      { name: 'ProgCod', label: 'Programa', ...programSource }
     ],
     fields: [
       numberField('SistCod', 'Sistema', { required: true, optionSource: systemSource }),

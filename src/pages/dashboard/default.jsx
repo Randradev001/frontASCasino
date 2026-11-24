@@ -36,7 +36,6 @@ import { PieChart } from '@mui/x-charts/PieChart';
 
 import { getOrdersDashboard } from 'api/casinoBiApi';
 import MainCard from 'components/MainCard';
-import { useAuth } from 'contexts/AuthContext';
 
 const BLUE = '#00549F';
 const ORANGE = '#FF740C';
@@ -93,7 +92,6 @@ KpiCard.propTypes = {
 
 export default function DashboardDefault() {
   const navigate = useNavigate();
-  const { company } = useAuth();
   const [draftFilters, setDraftFilters] = useState(initialFilters);
   const [filters, setFilters] = useState(initialFilters);
   const [dashboard, setDashboard] = useState(null);
@@ -206,23 +204,9 @@ export default function DashboardDefault() {
             <Typography variant="h2" sx={{ color: 'common.white', mt: 1.4 }}>
               Panel ejecutivo de pedidos
             </Typography>
-            <Typography sx={{ mt: 1, color: 'rgba(255,255,255,.78)', maxWidth: 680 }}>
-              Vista consolidada para Rosario, San Vicente y Lo Miranda. Empresa activa:{' '}
-              {company?.nombre || `Empresa ${company?.empCod || ''}`}.
-            </Typography>
           </Grid>
           <Grid size={{ xs: 12, md: 5 }}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} justifyContent={{ md: 'flex-end' }}>
-              <Box sx={{ minWidth: 150 }}>
-                <Typography variant="caption" sx={{ color: 'rgba(255,255,255,.65)' }}>
-                  Cobertura de datos
-                </Typography>
-                <Typography variant="subtitle1" sx={{ color: 'white' }}>
-                  {dashboard?.metadata?.dataFrom ? shortDate.format(new Date(dashboard.metadata.dataFrom)) : 'Sin datos'} —{' '}
-                  {dashboard?.metadata?.dataTo ? shortDate.format(new Date(dashboard.metadata.dataTo)) : 'Sin datos'}
-                </Typography>
-              </Box>
-              <Chip label="Histórico migrado" variant="outlined" sx={{ color: 'white', borderColor: 'rgba(255,255,255,.45)' }} />
               <Button
                 variant="contained"
                 startIcon={<PlusOutlined />}

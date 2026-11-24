@@ -39,6 +39,7 @@ const reactRoutesByGxCall = {
   'tmodulosww.aspx': '/seguridad/modulos',
   'tprogramww.aspx': '/seguridad/programas',
   'usuariosww.aspx': '/seguridad/usuarios',
+  empresas: '/seguridad/empresas',
   'urolesww.aspx': '/seguridad/roles',
   wmodulos: '/seguridad/modulos',
   wprogram: '/seguridad/programas',
@@ -69,7 +70,11 @@ export const buildAuthorizedMenu = (systems = [], canManageSecurity = false) => 
           const programs = deduplicatePrograms(
             (module.programas || [])
               .map((program) => ({ ...program, url: resolveProgramRoute(program.llamadoGX) }))
-              .filter((program) => program.url && (canManageSecurity || !program.url.startsWith('/seguridad/')))
+              .filter(
+                (program) =>
+                  program.url &&
+                  (canManageSecurity || !program.url.startsWith('/seguridad/') || program.url === '/seguridad/empresas')
+              )
               .map((program) => ({
                 id: `program-${system.sistCod}-${module.modCod}-${program.progCod}`,
                 title: program.nombre,

@@ -181,11 +181,28 @@ const buildPayload = (config, values) =>
 
 const getOptionSettings = (descriptor) => descriptor.optionSource || descriptor;
 
-const getOptions = (optionSets, descriptor) => {
+const getDependencies = (descriptor) => {
+  const dependencies = getOptionSettings(descriptor).dependsOn;
+  if (!dependencies) return [];
+  return Array.isArray(dependencies) ? dependencies : [dependencies];
+};
+
+const dependenciesReady = (descriptor, values = {}) =>
+  getDependencies(descriptor).every((fieldName) => isFilled(values[fieldName]));
+
+const getOptions = (optionSets, descriptor, values = {}) => {
   if (descriptor.options) return descriptor.options;
 
   const settings = getOptionSettings(descriptor);
-  return optionSets[settings.source] || [];
+  const options = optionSets[settings.source] || [];
+  const dependencies = getDependencies(descriptor);
+
+  if (!dependencies.length) return options;
+  if (!dependenciesReady(descriptor, values)) return [];
+
+  return options.filter((option) =>
+    dependencies.every((fieldName) => String(option[fieldName]) === String(values[fieldName]))
+  );
 };
 
 const getOptionValue = (option, descriptor) => {
@@ -240,8 +257,8 @@ const getLookupRows = (options, descriptor, searchText) => {
     });
 };
 
-const getFilterExportValue = (filter, value, optionSets) => {
-  const options = getOptions(optionSets, filter);
+const getFilterExportValue = (filter, value, optionSets, filters) => {
+  const options = getOptions(optionSets, filter, filters);
   const selectedOption = options.find((option) => String(getOptionValue(option, filter)) === String(value));
 
   return selectedOption ? getOptionLabel(selectedOption, filter) : value;
@@ -269,12 +286,18 @@ const MaestroForm = ({ config, mode, initialData, fixedValues, optionSets, isSub
     >
       {({ values, errors, touched, handleChange, handleBlur, handleSubmit, resetForm, setFieldValue, setFieldTouched }) => {
         const lookupField = lookupState.field;
-        const lookupOptions = lookupField ? getOptions(optionSets, lookupField) : [];
+        const lookupOptions = lookupField ? getOptions(optionSets, lookupField, values) : [];
         const lookupRows = lookupField ? getLookupRows(lookupOptions, lookupField, lookupState.searchText) : [];
         const closeLookup = () => setLookupState({ field: null, searchText: '' });
+        const clearDependentFields = (fieldName) => {
+          config.fields
+            .filter((field) => getDependencies(field).includes(fieldName))
+            .forEach((field) => setFieldValue(field.name, ''));
+        };
         const selectLookupRow = (row) => {
           setFieldValue(lookupField.name, row.value);
           setFieldTouched(lookupField.name, true, false);
+          clearDependentFields(lookupField.name);
           closeLookup();
         };
 
@@ -289,8 +312,13 @@ const MaestroForm = ({ config, mode, initialData, fixedValues, optionSets, isSub
                   const isFixed = isFilled(fixedValues[field.name]);
                   const isRequired = field.required || isKey;
                   const hasSelectOptions = Boolean(field.options || field.optionSource);
-                  const options = hasSelectOptions ? getOptions(optionSets, field) : [];
-                  const disabled = field.readOnly || (mode === 'edit' && isKey) || isFixed || (field.contextOnly && !field.optionSource);
+                  const options = hasSelectOptions ? getOptions(optionSets, field, values) : [];
+                  const disabled =
+                    field.readOnly ||
+                    (mode === 'edit' && isKey) ||
+                    isFixed ||
+                    (field.contextOnly && !field.optionSource) ||
+                    !dependenciesReady(field, values);
                   const usesLookup = Boolean(field.optionSource?.lookup);
                   const selectedValue = values[field.name];
                   const selectedValueHasOption =
@@ -350,7 +378,10 @@ const MaestroForm = ({ config, mode, initialData, fixedValues, optionSets, isSub
                             !hasSelectOptions ? (field.type === 'number' || field.type === 'decimal' ? 'number' : field.type) : undefined
                           }
                           value={values[field.name]}
-                          onChange={handleChange}
+                          onChange={(event) => {
+                            handleChange(event);
+                            clearDependentFields(field.name);
+                          }}
                           onBlur={handleBlur}
                           disabled={disabled}
                           required={isRequired}
@@ -803,7 +834,7 @@ const SecurityCrud = ({ catalogName }) => {
   const exportFilters = useMemo(() => {
     const activeFilters = visibleFilters
       .filter((filter) => isFilled(filters[filter.name]))
-      .map((filter) => `${getDisplayLabel(filter.label)}: ${getFilterExportValue(filter, filters[filter.name], optionSets)}`);
+      .map((filter) => `${getDisplayLabel(filter.label)}: ${getFilterExportValue(filter, filters[filter.name], optionSets, filters)}`);
 
     if (isFilled(activeSearch)) activeFilters.push(`Buscar: ${activeSearch}`);
 
@@ -820,7 +851,7 @@ const SecurityCrud = ({ catalogName }) => {
       };
 
       for (const filter of visibleFilters) {
-        if (filter.dependsOn === filterName) next[filter.name] = '';
+        if (getDependencies(filter).includes(filterName)) next[filter.name] = '';
       }
 
       return next;
@@ -869,8 +900,8 @@ const SecurityCrud = ({ catalogName }) => {
         >
           <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ flex: 1 }}>
             {visibleFilters.map((filter) => {
-              const options = getOptions(optionSets, filter);
-              const disabled = filter.dependsOn && !isFilled(filters[filter.dependsOn]);
+              const options = getOptions(optionSets, filter, filters);
+              const disabled = !dependenciesReady(filter, filters);
 
               return (
                 <TextField

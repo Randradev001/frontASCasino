@@ -3,6 +3,7 @@ import { lazy } from 'react';
 import Loadable from 'components/Loadable';
 import DashboardLayout from 'layout/Dashboard';
 import ProtectedRoute from './ProtectedRoute';
+import ProgramPermissionRoute from './ProgramPermissionRoute';
 import SecurityAdminRoute from './SecurityAdminRoute';
 import RouteErrorPage from './RouteErrorPage';
 
@@ -48,6 +49,14 @@ const MainRoutes = {
     { path: 'casino/consultas/motivo', element: <CasinoAnnualReportPage report="motivo" /> },
     { path: 'casino/consultas/descarga-general', element: <CasinoGeneralDownloadPage /> },
     { path: 'casino/correos', element: <CasinoMailStatusPage /> },
+    {
+      path: 'seguridad/empresas',
+      element: (
+        <ProgramPermissionRoute sistema={1} modulo={1} programa={1}>
+          <SecurityCatalogPage catalogName="empresas" />
+        </ProgramPermissionRoute>
+      )
+    },
     {
       path: 'seguridad/usuarios',
       element: (
