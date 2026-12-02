@@ -23,17 +23,27 @@ import UserAddOutlined from '@ant-design/icons/UserAddOutlined';
 import UserDeleteOutlined from '@ant-design/icons/UserDeleteOutlined';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { deleteSecurityCatalog, getUserRoles, insertSecurityCatalog, reapplyRolePermissions } from 'api/seguridadCatalogosApi';
+import {
+  deleteSecurityCatalog,
+  getUserRoles,
+  getUserRolesForCompany,
+  insertSecurityCatalog,
+  reapplyRolePermissions,
+  reapplyRolePermissionsForCompany
+} from 'api/seguridadCatalogosApi';
 
 const getErrorMessage = (error, fallback) => error?.response?.data?.message || error?.message || fallback;
 
-export default function RoleAssignmentDialog({ open, user, companyCode, onClose, onChanged, onConfigureRole, onNotify }) {
+export default function RoleAssignmentDialog({ open, user, companyCode, targetCompanyCode, onClose, onChanged, onConfigureRole, onNotify }) {
   const queryClient = useQueryClient();
   const [availableSearch, setAvailableSearch] = useState('');
   const [assignedSearch, setAssignedSearch] = useState('');
   const [operationError, setOperationError] = useState('');
   const [reapplyRole, setReapplyRole] = useState(null);
   const login = String(user?.UsuLogin || '').trim();
+  const targetCompany = Number(targetCompanyCode);
+  const usesTargetCompany = Number.isSafeInteger(targetCompany) && targetCompany > 0;
+  const roleCatalog = usesTargetCompany ? 'rolesUsuariosPorEmpresa' : 'rolesUsuarios';
 
   useEffect(() => {
     if (!open) return;
@@ -44,8 +54,8 @@ export default function RoleAssignmentDialog({ open, user, companyCode, onClose,
   }, [open, login]);
 
   const assignmentsQuery = useQuery({
-    queryKey: ['gx-seguridad', 'user-roles', companyCode, login],
-    queryFn: () => getUserRoles(login),
+    queryKey: ['gx-seguridad', 'user-roles', usesTargetCompany ? targetCompany : companyCode, login],
+    queryFn: () => usesTargetCompany ? getUserRolesForCompany(login, targetCompany) : getUserRoles(login),
     enabled: open && Boolean(login),
     refetchOnMount: 'always'
   });
@@ -83,14 +93,18 @@ export default function RoleAssignmentDialog({ open, user, companyCode, onClose,
   };
 
   const refreshAssignments = async () => {
-    await queryClient.invalidateQueries({ queryKey: ['gx-seguridad', 'user-roles', companyCode, login] });
+    await queryClient.invalidateQueries({ queryKey: ['gx-seguridad', 'user-roles', usesTargetCompany ? targetCompany : companyCode, login] });
     await queryClient.invalidateQueries({ queryKey: ['gx-seguridad', 'rolesUsuarios'] });
     await queryClient.invalidateQueries({ queryKey: ['gx-seguridad', 'roles'] });
     onChanged?.();
   };
 
   const assignMutation = useMutation({
-    mutationFn: (role) => insertSecurityCatalog('rolesUsuarios', { UsuLogin: login, ROLCod: role.ROLCod }),
+    mutationFn: (role) => insertSecurityCatalog(roleCatalog, {
+      ...(usesTargetCompany ? { targetEmpCod: targetCompany } : {}),
+      UsuLogin: login,
+      ROLCod: role.ROLCod
+    }),
     onSuccess: async (data) => {
       setOperationError('');
       await refreshAssignments();
@@ -102,7 +116,11 @@ export default function RoleAssignmentDialog({ open, user, companyCode, onClose,
   });
 
   const removeMutation = useMutation({
-    mutationFn: (role) => deleteSecurityCatalog('rolesUsuarios', { UsuLogin: login, ROLCod: role.ROLCod }),
+    mutationFn: (role) => deleteSecurityCatalog(roleCatalog, {
+      ...(usesTargetCompany ? { targetEmpCod: targetCompany } : {}),
+      UsuLogin: login,
+      ROLCod: role.ROLCod
+    }),
     onSuccess: async (data) => {
       setOperationError('');
       await refreshAssignments();
@@ -114,7 +132,9 @@ export default function RoleAssignmentDialog({ open, user, companyCode, onClose,
   });
 
   const reapplyMutation = useMutation({
-    mutationFn: (role) => reapplyRolePermissions(role.ROLCod, { UsuLogin: login }),
+    mutationFn: (role) => (usesTargetCompany
+      ? reapplyRolePermissionsForCompany(role.ROLCod, { targetEmpCod: targetCompany, UsuLogin: login })
+      : reapplyRolePermissions(role.ROLCod, { UsuLogin: login })),
     onSuccess: async (data) => {
       setOperationError('');
       setReapplyRole(null);
@@ -309,7 +329,11 @@ export default function RoleAssignmentDialog({ open, user, companyCode, onClose,
                     columns={assignedColumns}
                     getRowId={(row) => row.ROLCod}
                     loading={assignmentsQuery.isLoading}
-                    localeText={{ noRowsLabel: 'Este usuario no tiene roles asignados en la empresa actual' }}
+                    localeText={{
+                      noRowsLabel: usesTargetCompany
+                        ? 'Este usuario no tiene roles asignados en la empresa seleccionada'
+                        : 'Este usuario no tiene roles asignados en la empresa actual'
+                    }}
                     pageSizeOptions={[5, 10, 25]}
                     initialState={{ pagination: { paginationModel: { page: 0, pageSize: 10 } } }}
                     disableRowSelectionOnClick
@@ -332,7 +356,8 @@ export default function RoleAssignmentDialog({ open, user, companyCode, onClose,
         <Divider />
         <DialogContent sx={{ p: 3 }}>
           <Alert severity="info">
-            Los permisos de {login} se calculan desde sus asignaciones GX8 y todos sus roles vigentes, sin modificar permisos directos.
+            Los permisos de {login} se calculan desde sus asignaciones GX8 y todos sus roles vigentes. Esta actualización elimina los programas
+            directos que ya no pertenezcan a la plantilla seleccionada.
           </Alert>
         </DialogContent>
         <DialogActions>
@@ -352,6 +377,7 @@ RoleAssignmentDialog.propTypes = {
   open: PropTypes.bool.isRequired,
   user: PropTypes.object,
   companyCode: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
+  targetCompanyCode: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
   onClose: PropTypes.func.isRequired,
   onChanged: PropTypes.func,
   onConfigureRole: PropTypes.func,

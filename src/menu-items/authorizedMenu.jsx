@@ -74,7 +74,10 @@ const normalizeCall = (value) =>
     .pop()
     .toLowerCase();
 
-export const resolveProgramRoute = (gxCall) => reactRoutesByGxCall[normalizeCall(gxCall)] || null;
+export const resolveProgramRoute = (gxCall) => {
+  const route = String(gxCall || '').trim();
+  return route.startsWith('/') ? route : reactRoutesByGxCall[normalizeCall(route)] || null;
+};
 
 const programIcons = {
   '/casino/pedidos/nuevo': ShoppingCartOutlined,
@@ -95,6 +98,7 @@ const programIcons = {
   '/casino/correos': FileSearchOutlined,
   '/personas': TeamOutlined,
   '/seguridad/usuarios': UserOutlined,
+  '/seguridad/usuarios-copia': UserOutlined,
   '/seguridad/roles': TeamOutlined,
   '/seguridad/sistemas': AppstoreOutlined,
   '/seguridad/modulos': BranchesOutlined,

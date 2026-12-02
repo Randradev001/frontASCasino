@@ -43,7 +43,7 @@ const MainRoutes = {
         {
           path: 'default',
           element: (
-            <PermissionRoute admin>
+            <PermissionRoute system={2} module={1} program={1}>
               <DashboardDefault />
             </PermissionRoute>
           )
@@ -51,7 +51,7 @@ const MainRoutes = {
         {
           path: 'mis-pedidos',
           element: (
-            <PermissionRoute system={55} module={1} program={1}>
+            <PermissionRoute system={2} module={1} program={2}>
               <ProfileDashboardPage profile="person" />
             </PermissionRoute>
           )
@@ -59,7 +59,7 @@ const MainRoutes = {
         {
           path: 'casino',
           element: (
-            <PermissionRoute system={55} module={1} program={10}>
+            <PermissionRoute system={2} module={1} program={3}>
               <ProfileDashboardPage profile="casino" />
             </PermissionRoute>
           )
@@ -97,6 +97,14 @@ const MainRoutes = {
       element: (
         <SecurityAdminRoute>
           <SecurityCatalogPage catalogName="usuarios" />
+        </SecurityAdminRoute>
+      )
+    },
+    {
+      path: 'seguridad/usuarios-copia',
+      element: (
+        <SecurityAdminRoute>
+          <SecurityCatalogPage catalogName="usuariosPorEmpresa" />
         </SecurityAdminRoute>
       )
     },

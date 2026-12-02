@@ -197,7 +197,9 @@ export default function OrderHistoryPage() {
               Historial inteligente de pedidos
             </Typography>
             <Typography sx={{ mt: 1, color: 'rgba(255,255,255,.76)', maxWidth: 720 }}>
-              Investiga el consumo por tipo y producto, filtra cada pedido y abre su detalle completo sin salir del panel.
+              {history?.metadata?.scope === 'own'
+                ? 'Consulta tus pedidos, filtra sus productos y abre el detalle de cada solicitud.'
+                : 'Investiga el consumo por tipo y producto, filtra cada pedido y abre su detalle completo sin salir del panel.'}
             </Typography>
           </Grid>
           <Grid size={{ xs: 12, md: 4 }}>
@@ -492,7 +494,7 @@ export default function OrderHistoryPage() {
                                 openDetail(order.number);
                               }}
                             >
-                              Ver
+                              {history.metadata.scope === 'own' && order.status === 3 ? 'Evaluar' : 'Ver'}
                             </Button>
                           </TableCell>
                         </TableRow>

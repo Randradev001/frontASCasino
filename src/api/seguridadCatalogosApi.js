@@ -30,6 +30,14 @@ export const reapplyRolePermissions = async (role, payload = {}) =>
 
 export const getUserRoles = async (login) => (await api.get(`${basePath}/usuarios/${encodeURIComponent(login)}/roles`)).data;
 
+export const listSecurityCompanies = async () => (await api.get(`${basePath}/empresas-disponibles`)).data;
+
+export const getUserRolesForCompany = async (login, targetEmpCod) =>
+  (await api.get(`${basePath}/usuarios-por-empresa/${encodeURIComponent(login)}/roles`, { params: { targetEmpCod } })).data;
+
+export const reapplyRolePermissionsForCompany = async (role, payload = {}) =>
+  (await api.post(`${basePath}/roles/${encodeURIComponent(role)}/reaplicar-por-empresa`, cleanPayload(payload))).data;
+
 export const getUserAssignments = async (login) => (await api.get(`${basePath}/usuarios/${encodeURIComponent(login)}/asignaciones`)).data;
 
 export const getUserSystemAssignments = async (login, systemCode) =>

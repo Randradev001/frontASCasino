@@ -14,9 +14,10 @@ import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import UploadOutlined from '@ant-design/icons/UploadOutlined';
 import CheckCircleOutlined from '@ant-design/icons/CheckCircleOutlined';
+import DownloadOutlined from '@ant-design/icons/DownloadOutlined';
 import OperationalListShell from 'components/OperationalListShell';
 import OperationalListHero from 'components/OperationalListHero';
-import { importCasinoWorkbook, validateCasinoWorkbook } from 'api/casinoCargaApi';
+import { downloadCasinoWorkbookTemplate, importCasinoWorkbook, validateCasinoWorkbook } from 'api/casinoCargaApi';
 
 const labels = {
   categories: 'Tipos de producto',
@@ -33,6 +34,26 @@ export default function CasinoLoadPage() {
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
+
+  const downloadTemplate = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const blob = await downloadCasinoWorkbookTemplate();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'Plantilla_Cargas_Casino.xlsx';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setNotice({ severity: 'error', text: 'No fue posible descargar el formato de carga.' });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const validate = async () => {
     if (!file) return;
@@ -53,8 +74,9 @@ export default function CasinoLoadPage() {
     try {
       const response = await importCasinoWorkbook(file);
       setNotice({ severity: 'success', text: 'La carga se aplicó correctamente.' });
-      setResult({ valid: true, summary: response.summary, errors: [] });
+      setResult({ valid: true, imported: true, summary: response.summary, errors: [] });
     } catch (error) {
+      setResult(error.response?.data?.details ? { valid: false, errors: error.response.data.details } : null);
       setNotice({ severity: 'error', text: message(error) });
     } finally {
       setBusy(false);
@@ -72,6 +94,15 @@ export default function CasinoLoadPage() {
           <CardContent>
             <Stack spacing={1.5}>
               <Typography variant="h5">Seleccione la plantilla completa</Typography>
+              <Button
+                variant="text"
+                startIcon={<DownloadOutlined />}
+                disabled={busy}
+                onClick={downloadTemplate}
+                sx={{ alignSelf: 'flex-start' }}
+              >
+                Descargar formato e instrucciones
+              </Button>
               <Button component="label" variant="outlined" startIcon={<UploadOutlined />} sx={{ alignSelf: 'flex-start' }}>
                 {file?.name || 'Elegir archivo XLSX'}
                 <input
@@ -96,7 +127,7 @@ export default function CasinoLoadPage() {
                   color="success"
                   variant="contained"
                   startIcon={<CheckCircleOutlined />}
-                  disabled={!result?.valid || busy}
+                  disabled={!result?.valid || result?.imported || busy}
                   onClick={apply}
                 >
                   Aplicar carga
@@ -124,7 +155,9 @@ export default function CasinoLoadPage() {
         {result && (
           <Alert severity={result.valid ? 'success' : 'warning'}>
             {result.valid
-              ? 'La planilla está lista para importar.'
+              ? result.imported
+                ? 'La planilla fue importada.'
+                : 'La planilla está lista para importar.'
               : `Debe corregir ${result.errors?.length || 0} error(es) antes de importar.`}
           </Alert>
         )}

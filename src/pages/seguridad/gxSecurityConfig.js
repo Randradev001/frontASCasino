@@ -46,6 +46,7 @@ const programSource = {
 };
 const actionSource = { source: 'programaAcciones', sourceApi: 'seguridad', valueField: 'ProgOPCod', labelField: 'ProgOPDes', lookup: true };
 const roleSource = { source: 'roles', sourceApi: 'seguridad', valueField: 'ROLCod', labelField: 'ROLNombre' };
+const companySource = { source: 'empresas', sourceApi: 'seguridad', valueField: 'GECODEMP', labelField: 'GERAZSOC' };
 
 const companyField = (name = 'GECODEMP') => numberField(name, 'Empresa', { hidden: true, contextOnly: true, required: true });
 
@@ -54,9 +55,9 @@ const userStatusOptions = [
   { value: 0, label: 'Inactivo' }
 ];
 
-const userTypeOptions = [
-  { value: 0, label: 'Usuario' },
-  { value: 1, label: 'Administrador' }
+const programTypeOptions = [
+  { value: 1, label: 'Programa' },
+  { value: 2, label: 'Sistema' }
 ];
 
 export const gxSecurityConfig = {
@@ -92,18 +93,80 @@ export const gxSecurityConfig = {
     fields: [
       companyField(),
       textField('UsuLogin', 'Usuario', 10, { required: true, width: 140 }),
-      textField('UsuClave', 'Clave', 64, { type: 'password', listHidden: true, formSize: { xs: 12, md: 4 } }),
+      textField('UsuClave', 'Clave', 64, {
+        type: 'password',
+        requiredOnCreate: true,
+        minLength: 8,
+        listHidden: true,
+        formSize: { xs: 12, md: 4 }
+      }),
       numberField('UsuRut', 'RUT', { required: true, width: 130 }),
       textField('UsuDV', 'Digito verificador', 1, { required: true, width: 130, formSize: { xs: 12, md: 2 } }),
       textField('Usunom', 'Nombre', 35, { required: true, flex: 1, minWidth: 220 }),
       textField('UsuCargo', 'Cargo', 30),
-      dateField('UsuExpira', 'Fecha de expiracion'),
       textField('usucrea', 'Creado por', 10, { readOnly: true, width: 140 }),
-      numberField('UsuNseg', 'Nivel de seguridad', { width: 170 }),
-      textField('UsuCorreo', 'Correo electronico', 30, { minWidth: 210 }),
-      numberField('UsuEstado', 'Estado', { required: true, defaultValue: 1, width: 130, options: userStatusOptions }),
-      textField('UsuPerfil', 'Perfil', 10, { width: 140 }),
-      numberField('UsuTipo', 'Tipo de usuario', { required: true, defaultValue: 0, width: 160, options: userTypeOptions })
+      textField('UsuCorreo', 'Correo electronico', 100, {
+        requiredOnCreate: true,
+        email: true,
+        minWidth: 300,
+        formSize: { xs: 12, md: 8 },
+        showCharacterCount: true
+      }),
+      numberField('UsuEstado', 'Estado', {
+        required: true,
+        defaultValue: 1,
+        width: 130,
+        options: userStatusOptions,
+        showOptionLabelInList: true,
+        listOptionSeparator: '.- '
+      })
+    ]
+  },
+  usuariosPorEmpresa: {
+    title: 'Usuarios por empresa',
+    gxObject: 'Usuarios',
+    table: 'USUARIOS',
+    level: 1,
+    apiName: 'usuariosPorEmpresa',
+    targetCompanyFilter: true,
+    roleAssignmentManager: true,
+    primaryKey: ['targetEmpCod', 'UsuLogin'],
+    filters: [{ name: 'targetEmpCod', label: 'Empresa', required: true, ...companySource }],
+    fields: [
+      numberField('targetEmpCod', 'Empresa destino', {
+        required: true,
+        optionSource: companySource,
+        listHidden: true,
+        formSize: { xs: 12, md: 6 }
+      }),
+      textField('UsuLogin', 'Usuario', 10, { required: true, width: 140 }),
+      textField('UsuClave', 'Clave', 64, {
+        type: 'password',
+        requiredOnCreate: true,
+        minLength: 8,
+        listHidden: true,
+        formSize: { xs: 12, md: 4 }
+      }),
+      numberField('UsuRut', 'RUT', { required: true, width: 130 }),
+      textField('UsuDV', 'Digito verificador', 1, { required: true, width: 130, formSize: { xs: 12, md: 2 } }),
+      textField('Usunom', 'Nombre', 35, { required: true, flex: 1, minWidth: 220 }),
+      textField('UsuCargo', 'Cargo', 30),
+      textField('usucrea', 'Creado por', 10, { readOnly: true, width: 140 }),
+      textField('UsuCorreo', 'Correo electronico', 100, {
+        requiredOnCreate: true,
+        email: true,
+        minWidth: 300,
+        formSize: { xs: 12, md: 8 },
+        showCharacterCount: true
+      }),
+      numberField('UsuEstado', 'Estado', {
+        required: true,
+        defaultValue: 1,
+        width: 130,
+        options: userStatusOptions,
+        showOptionLabelInList: true,
+        listOptionSeparator: '.- '
+      })
     ]
   },
   roles: {
@@ -206,8 +269,16 @@ export const gxSecurityConfig = {
       numberField('ProgCod', 'Codigo del programa', { required: true, min: 1, width: 180 }),
       textField('ProgDes', 'Descripcion', 35, { required: true, flex: 1, minWidth: 230 }),
       dateField('ProgFcrea', 'Fecha de creacion', { readOnly: true }),
-      numberField('ProgTipo', 'Tipo de programa', { width: 160 }),
-      textField('ProgNomGX', 'Nombre GeneXus', 20, { minWidth: 190 }),
+      numberField('ProgTipo', 'Tipo de programa', {
+        required: true,
+        defaultValue: 1,
+        allowedValues: [1, 2],
+        options: programTypeOptions,
+        legacyLabels: { 0: 'Legado (permiso sin menú)' },
+        showOptionLabelInList: true,
+        width: 160
+      }),
+      textField('ProgNomGX', 'Nombre GeneXus', 100, { minWidth: 190, showCharacterCount: true }),
       textField('ProgIDmenu', 'Identificador de menu', 20, { minWidth: 190 }),
       textField('ProgTarget', 'Destino', 120, { minWidth: 170 })
     ]

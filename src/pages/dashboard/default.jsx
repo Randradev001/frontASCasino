@@ -37,14 +37,16 @@ import { PieChart } from '@mui/x-charts/PieChart';
 
 import { getOrdersDashboard } from 'api/casinoBiApi';
 import MainCard from 'components/MainCard';
+import { useAuth } from 'contexts/AuthContext';
+import { hasProgram } from 'routes/PermissionRoute';
 
 const BLUE = '#00549F';
 const ORANGE = '#FF740C';
 const LIGHT_BLUE = '#2D7FC1';
-const initialFilters = { from: '', to: '', plant: 'all' };
+const initialFilters = { from: '', to: '', company: 'all' };
 const assistantFallbackSuggestions = [
   '¿Cómo está el cumplimiento?',
-  '¿Qué faenadora concentra más monto?',
+  '¿Qué empresa concentra más monto?',
   '¿Cuál es el producto líder?',
   '¿Cómo viene la tendencia?'
 ];
@@ -93,6 +95,7 @@ KpiCard.propTypes = {
 
 export default function DashboardDefault() {
   const navigate = useNavigate();
+  const { company, permissions } = useAuth();
   const [draftFilters, setDraftFilters] = useState(initialFilters);
   const [filters, setFilters] = useState(initialFilters);
   const [dashboard, setDashboard] = useState(null);
@@ -106,9 +109,14 @@ export default function DashboardDefault() {
     setLoading(true);
     setError('');
     try {
-      setDashboard(await getOrdersDashboard(filters));
+      const result = await getOrdersDashboard(filters);
+      if (!Array.isArray(result?.companies) || !Array.isArray(result?.metadata?.availableCompanies)) {
+        throw new Error('El backend activo no incluye el panel multiempresa. Reinicie el servicio backend.');
+      }
+      setDashboard(result);
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'No fue posible cargar la inteligencia de pedidos.');
+      setDashboard(null);
+      setError(requestError.response?.data?.message || requestError.message || 'No fue posible cargar la inteligencia de pedidos.');
     } finally {
       setLoading(false);
     }
@@ -122,8 +130,8 @@ export default function DashboardDefault() {
     () => ({
       trendLabels: (dashboard?.trend || []).map((item) => formatPeriod(item.period)),
       trendAmounts: (dashboard?.trend || []).map((item) => item.amount),
-      plantLabels: (dashboard?.plants || []).map((item) => item.name.replace('Faenadora ', '')),
-      plantAmounts: (dashboard?.plants || []).map((item) => item.amount),
+      companyLabels: (dashboard?.companies || []).map((item) => item.name.replace('Faenadora ', '')),
+      companyAmounts: (dashboard?.companies || []).map((item) => item.amount),
       products: (dashboard?.topProducts || []).slice(0, 6),
       statusPie: (dashboard?.statuses || []).map((item) => ({
         id: item.status,
@@ -163,7 +171,7 @@ export default function DashboardDefault() {
       .replace(/[\u0300-\u036f]/g, '');
     let intent = 'fallback';
     if (/cumpl|entreg|pendient|anulad|estado/.test(normalized)) intent = 'fulfillment';
-    else if (/faenadora|planta|rosario|vicente|miranda/.test(normalized)) intent = 'plant';
+    else if (/empresa|faenadora|planta|rosario|vicente|miranda/.test(normalized)) intent = 'company';
     else if (/producto|articulo|item|comida|bebida|consum/.test(normalized)) intent = 'product';
     else if (/tendencia|mes|variacion|evolucion|sube|baja/.test(normalized)) intent = 'trend';
     else if (/resumen|negocio|general|monto|pedido/.test(normalized)) intent = 'overview';
@@ -174,7 +182,7 @@ export default function DashboardDefault() {
   };
 
   const assistantAvailable = Boolean(dashboard?.assistant?.answers);
-  const availablePlants = dashboard?.metadata?.availablePlants || [];
+  const availableCompanies = dashboard?.metadata?.availableCompanies || [];
 
   if (loading && !dashboard) {
     return (
@@ -207,21 +215,24 @@ export default function DashboardDefault() {
               Panel ejecutivo de pedidos
             </Typography>
             <Typography sx={{ mt: 1, color: 'rgba(255,255,255,.78)', maxWidth: 680 }}>
-              Vista de las plantas asociadas a la empresa activa: {company?.nombre || `Empresa ${company?.empCod || ''}`}.
+              Pedidos de las empresas autorizadas para tu usuario. Empresa conectada:{' '}
+              {company?.nombre || `Empresa ${company?.empCod || ''}`}.
             </Typography>
           </Grid>
-          <Grid size={{ xs: 12, md: 5 }}>
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} justifyContent={{ md: 'flex-end' }}>
-              <Button
-                variant="contained"
-                startIcon={<PlusOutlined />}
-                onClick={() => navigate('/casino/pedidos/nuevo')}
-                sx={{ bgcolor: ORANGE, whiteSpace: 'nowrap', '&:hover': { bgcolor: '#DF6100' } }}
-              >
-                Nueva solicitud
-              </Button>
-            </Stack>
-          </Grid>
+          {hasProgram(permissions, 55, 1, 1) && (
+            <Grid size={{ xs: 12, md: 5 }}>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} justifyContent={{ md: 'flex-end' }}>
+                <Button
+                  variant="contained"
+                  startIcon={<PlusOutlined />}
+                  onClick={() => navigate('/casino/pedidos/nuevo')}
+                  sx={{ bgcolor: ORANGE, whiteSpace: 'nowrap', '&:hover': { bgcolor: '#DF6100' } }}
+                >
+                  Nueva solicitud
+                </Button>
+              </Stack>
+            </Grid>
+          )}
         </Grid>
       </Paper>
 
@@ -241,13 +252,13 @@ export default function DashboardDefault() {
                 fullWidth
                 size="small"
                 label="Faenadora"
-                value={draftFilters.plant}
-                onChange={(event) => setDraftFilters((current) => ({ ...current, plant: event.target.value }))}
+                value={draftFilters.company}
+                onChange={(event) => setDraftFilters((current) => ({ ...current, company: event.target.value }))}
               >
-                <MenuItem value="all">Todas las faenadoras autorizadas</MenuItem>
-                {availablePlants.map((plant) => (
-                  <MenuItem key={plant.id} value={plant.id}>
-                    {plant.name}
+                <MenuItem value="all">Todas las empresas autorizadas</MenuItem>
+                {availableCompanies.map((authorizedCompany) => (
+                  <MenuItem key={authorizedCompany.id} value={authorizedCompany.id}>
+                    {authorizedCompany.name} ({authorizedCompany.id})
                   </MenuItem>
                 ))}
               </TextField>
@@ -382,10 +393,10 @@ export default function DashboardDefault() {
           </MainCard>
 
           <Grid container spacing={2}>
-            {dashboard.plants.map((plant) => {
-              const share = dashboard.kpis.amount ? (plant.amount / dashboard.kpis.amount) * 100 : 0;
+            {dashboard.companies.map((authorizedCompany) => {
+              const share = dashboard.kpis.amount ? (authorizedCompany.amount / dashboard.kpis.amount) * 100 : 0;
               return (
-                <Grid key={plant.id} size={{ xs: 12, md: 4 }}>
+                <Grid key={authorizedCompany.id} size={{ xs: 12, md: 4 }}>
                   <Paper
                     elevation={0}
                     sx={{
@@ -393,7 +404,7 @@ export default function DashboardDefault() {
                       height: '100%',
                       borderRadius: 3,
                       border: '1px solid',
-                      borderColor: plant.mapped ? 'divider' : 'warning.light'
+                      borderColor: 'divider'
                     }}
                   >
                     <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
@@ -401,21 +412,16 @@ export default function DashboardDefault() {
                         <Typography variant="overline" color="text.secondary">
                           FAENADORA
                         </Typography>
-                        <Typography variant="h5">{plant.name.replace('Faenadora ', '')}</Typography>
+                        <Typography variant="h5">{authorizedCompany.name.replace('Faenadora ', '')}</Typography>
                       </Box>
-                      <Chip
-                        size="small"
-                        label={plant.mapped ? `${plant.orders} pedidos` : 'Sin homologar'}
-                        color={plant.mapped ? 'primary' : 'warning'}
-                        variant="outlined"
-                      />
+                      <Chip size="small" label={`${authorizedCompany.orders} pedidos`} color="primary" variant="outlined" />
                     </Stack>
-                    <Typography variant="h4" sx={{ mt: 2, color: plant.mapped ? BLUE : 'text.disabled' }}>
-                      {money.format(plant.amount)}
+                    <Typography variant="h4" sx={{ mt: 2, color: BLUE }}>
+                      {money.format(authorizedCompany.amount)}
                     </Typography>
                     <Stack direction="row" justifyContent="space-between" sx={{ mt: 0.5 }}>
                       <Typography variant="caption" color="text.secondary">
-                        {integer.format(plant.quantity)} unidades
+                        {integer.format(authorizedCompany.quantity)} unidades
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
                         {share.toFixed(1)}% del monto
@@ -428,7 +434,7 @@ export default function DashboardDefault() {
                         mt: 1.25,
                         height: 7,
                         borderRadius: 5,
-                        '& .MuiLinearProgress-bar': { bgcolor: plant.mapped ? ORANGE : 'grey.400' }
+                        '& .MuiLinearProgress-bar': { bgcolor: ORANGE }
                       }}
                     />
                   </Paper>
@@ -436,13 +442,6 @@ export default function DashboardDefault() {
               );
             })}
           </Grid>
-
-          {dashboard.unmappedPlants.length > 0 && (
-            <Alert severity="warning">
-              La base tambien contiene {dashboard.unmappedPlants.map((item) => `${item.name} (${item.orders} pedido)`).join(', ')}. Se
-              mantiene fuera de las tres faenadoras hasta validar su equivalencia organizacional.
-            </Alert>
-          )}
 
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, lg: 8 }}>
@@ -484,12 +483,12 @@ export default function DashboardDefault() {
 
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, lg: 5 }}>
-              <MainCard title="Comparativo por faenadora" subheader="Monto homologado solicitado">
+              <MainCard title="Comparativo por empresa" subheader="Monto solicitado en las empresas autorizadas">
                 <BarChart
                   height={320}
-                  xAxis={[{ scaleType: 'band', data: chartData.plantLabels }]}
+                  xAxis={[{ scaleType: 'band', data: chartData.companyLabels }]}
                   series={[
-                    { data: chartData.plantAmounts, label: 'Monto', color: ORANGE, valueFormatter: (value) => money.format(value || 0) }
+                    { data: chartData.companyAmounts, label: 'Monto', color: ORANGE, valueFormatter: (value) => money.format(value || 0) }
                   ]}
                   grid={{ horizontal: true }}
                 />
@@ -537,11 +536,11 @@ export default function DashboardDefault() {
                     </TableHead>
                     <TableBody>
                       {dashboard.recentOrders.map((order) => (
-                        <TableRow key={order.number} hover>
+                        <TableRow key={`${order.company}-${order.number}`} hover>
                           <TableCell>
                             <Typography variant="subtitle2">#{order.number}</Typography>
                             <Typography variant="caption" color="text.secondary">
-                              {integer.format(order.quantity)} un.
+                              {order.companyName} · {integer.format(order.quantity)} un.
                             </Typography>
                           </TableCell>
                           <TableCell>{shortDate.format(new Date(order.createdAt))}</TableCell>
@@ -638,7 +637,7 @@ export default function DashboardDefault() {
                   </Stack>
                   <Typography variant="caption" color="text.secondary">
                     Esta versión no es ChatGPT: no usa un modelo generativo ni envía datos fuera de ADP. Reconoce preguntas sobre
-                    cumplimiento, faenadoras, productos y tendencia.
+                    cumplimiento, empresas, productos y tendencia.
                   </Typography>
                 </Stack>
               </MainCard>

@@ -3,9 +3,9 @@ import { useAuth } from 'contexts/AuthContext';
 import { hasProgram } from './PermissionRoute';
 
 export default function HomeRoute() {
-  const { session, permissions } = useAuth();
-  if (session?.security?.canManage) return <Navigate to="/dashboard/default" replace />;
-  if (hasProgram(permissions, 55, 1, 10)) return <Navigate to="/dashboard/casino" replace />;
-  if (hasProgram(permissions, 55, 1, 1)) return <Navigate to="/dashboard/mis-pedidos" replace />;
+  const { permissions } = useAuth();
+  if (hasProgram(permissions, 2, 1, 1)) return <Navigate to="/dashboard/default" replace />;
+  if (hasProgram(permissions, 2, 1, 3)) return <Navigate to="/dashboard/casino" replace />;
+  if (hasProgram(permissions, 2, 1, 2)) return <Navigate to="/dashboard/mis-pedidos" replace />;
   return <Navigate to="/personas" replace />;
 }

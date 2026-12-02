@@ -19,8 +19,11 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 
+import { DataGrid } from '@mui/x-data-grid';
+
 import ReloadOutlined from '@ant-design/icons/ReloadOutlined';
 import SaveOutlined from '@ant-design/icons/SaveOutlined';
+import SearchOutlined from '@ant-design/icons/SearchOutlined';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { getRolePermissions, reapplyRolePermissions, saveRolePermissions } from 'api/seguridadCatalogosApi';
@@ -28,6 +31,12 @@ import { getRolePermissions, reapplyRolePermissions, saveRolePermissions } from 
 const moduleKey = (row) => `${row.SistCod}|${row.Modcod}`;
 const programKey = (row) => `${row.SistCod}|${row.Modcod}|${row.ProgCod}`;
 const getErrorMessage = (error, fallback) => error?.response?.data?.message || error?.message || fallback;
+const userColumns = [
+  { field: 'GECODEMP', headerName: 'Empresa', width: 110 },
+  { field: 'EmpNom', headerName: 'Nombre empresa', flex: 1, minWidth: 180 },
+  { field: 'UsuLogin', headerName: 'Login', width: 140 },
+  { field: 'Usunom', headerName: 'Nombre usuario', flex: 1, minWidth: 200 }
+];
 
 export default function RolePermissionsDialog({ open, role, initialSystemCode, onClose, onNotify }) {
   const queryClient = useQueryClient();
@@ -38,6 +47,8 @@ export default function RolePermissionsDialog({ open, role, initialSystemCode, o
   const [selectedPrograms, setSelectedPrograms] = useState(new Set());
   const [dirty, setDirty] = useState(false);
   const [confirmReapply, setConfirmReapply] = useState(false);
+  const [showUsers, setShowUsers] = useState(false);
+  const [userSearch, setUserSearch] = useState('');
 
   const permissionsQuery = useQuery({
     queryKey: ['gx-seguridad', 'role-permissions', roleCode],
@@ -136,6 +147,19 @@ export default function RolePermissionsDialog({ open, role, initialSystemCode, o
 
   const busy = saveMutation.isPending || reapplyMutation.isPending;
   const assignedUsers = Number(permissions?.assignedUsers || 0);
+  const visibleUsers = useMemo(() => {
+    const relatedUsers = permissions?.users || [];
+    const term = userSearch.trim().toLowerCase();
+    if (!term) return relatedUsers;
+    return relatedUsers.filter((user) =>
+      `${user.UsuLogin || ''} ${user.Usunom || ''} ${user.GECODEMP || ''} ${user.EmpNom || ''}`.toLowerCase().includes(term)
+    );
+  }, [permissions?.users, userSearch]);
+
+  const openUsers = () => {
+    setUserSearch('');
+    setShowUsers(true);
+  };
 
   return (
     <>
@@ -161,13 +185,23 @@ export default function RolePermissionsDialog({ open, role, initialSystemCode, o
                   {permissions.role.ROLCod} - {permissions.role.ROLNombre}
                 </Typography>
                 <Chip size="small" color="primary" label={`${selectedPrograms.size} programas`} />
-                <Chip size="small" variant="outlined" label={`${assignedUsers} usuarios`} />
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  color="primary"
+                  icon={<SearchOutlined />}
+                  label={`${assignedUsers} usuarios`}
+                  clickable
+                  disabled={assignedUsers === 0}
+                  onClick={openUsers}
+                  aria-label={`Ver ${assignedUsers} usuarios relacionados al rol`}
+                />
               </Stack>
 
               {dirty && <Alert severity="info">Hay cambios sin guardar.</Alert>}
 
               {selectedPrograms.size === 0 && !dirty && (
-                <Alert severity="info">Este rol aún no tiene programas configurados en la plantilla CONEX.</Alert>
+                <Alert severity="info">Este rol aún no tiene programas configurados en la plantilla Casino.</Alert>
               )}
 
               <TextField
@@ -291,6 +325,49 @@ export default function RolePermissionsDialog({ open, role, initialSystemCode, o
         </DialogActions>
       </Dialog>
 
+      <Dialog open={showUsers} onClose={() => setShowUsers(false)} fullWidth maxWidth="sm">
+        <DialogTitle>Usuarios relacionados al rol</DialogTitle>
+        <Divider />
+        <DialogContent sx={{ p: 3 }}>
+          <Stack spacing={2}>
+            <Stack spacing={0.5}>
+              <Typography variant="h5">
+                {permissions?.role?.ROLCod} - {permissions?.role?.ROLNombre}
+              </Typography>
+              <Typography color="text.secondary">
+                {assignedUsers} {assignedUsers === 1 ? 'usuario tiene' : 'usuarios tienen'} asignado este rol.
+              </Typography>
+            </Stack>
+            <TextField
+              autoFocus
+              size="small"
+              fullWidth
+              label="Buscar usuario"
+              placeholder="Login, nombre o empresa"
+              value={userSearch}
+              onChange={(event) => setUserSearch(event.target.value)}
+              slotProps={{ input: { startAdornment: <SearchOutlined style={{ marginRight: 8 }} /> } }}
+            />
+            <Box sx={{ height: 420, width: '100%' }}>
+              <DataGrid
+                rows={visibleUsers}
+                columns={userColumns}
+                getRowId={(row) => `${row.GECODEMP}|${row.UsuLogin}`}
+                disableRowSelectionOnClick
+                pageSizeOptions={[10, 25, 50]}
+                initialState={{ pagination: { paginationModel: { pageSize: 10 } } }}
+                localeText={{ noRowsLabel: 'No hay usuarios que coincidan con la búsqueda.' }}
+              />
+            </Box>
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2 }}>
+          <Button color="secondary" onClick={() => setShowUsers(false)}>
+            Cerrar
+          </Button>
+        </DialogActions>
+      </Dialog>
+
       <Dialog
         open={confirmReapply}
         onClose={reapplyMutation.isPending ? undefined : () => setConfirmReapply(false)}
@@ -300,7 +377,10 @@ export default function RolePermissionsDialog({ open, role, initialSystemCode, o
         <DialogTitle>Actualizar rol</DialogTitle>
         <Divider />
         <DialogContent sx={{ p: 3 }}>
-          <Alert severity="info">Los programas guardados se aplican a {assignedUsers} usuarios asignados al rol.</Alert>
+          <Alert severity="info">
+            Los programas guardados se aplicarán a {assignedUsers} usuarios. Los programas directos que ya no estén en la plantilla del rol
+            serán eliminados.
+          </Alert>
         </DialogContent>
         <DialogActions>
           <Button color="secondary" disabled={reapplyMutation.isPending} onClick={() => setConfirmReapply(false)}>

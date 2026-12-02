@@ -51,6 +51,7 @@ export default function AuthLogin({ isDemo = false }) {
       })}
       onSubmit={async (values, { setErrors, setSubmitting }) => {
         try {
+          setErrors({});
           const result = await login({ ...values, remember });
           if (result.requiresCompany) {
             setCompanies(result.companies);
@@ -64,7 +65,7 @@ export default function AuthLogin({ isDemo = false }) {
         }
       }}
     >
-      {({ errors, handleBlur, handleChange, handleSubmit, isSubmitting, touched, values }) => (
+      {({ errors, handleBlur, handleChange, handleSubmit, isSubmitting, setErrors, setFieldValue, touched, values }) => (
         <form noValidate onSubmit={handleSubmit}>
           <Grid container spacing={2.5}>
             {errors.submit && (
@@ -110,7 +111,6 @@ export default function AuthLogin({ isDemo = false }) {
                   type={showPassword ? 'text' : 'password'}
                   placeholder="Ingrese su clave"
                   autoComplete="current-password"
-                  disabled={companies.length > 0}
                   fullWidth
                   error={Boolean(touched.password && errors.password)}
                   startAdornment={
@@ -126,7 +126,6 @@ export default function AuthLogin({ isDemo = false }) {
                         onMouseDown={(event) => event.preventDefault()}
                         edge="end"
                         color="secondary"
-                        disabled={companies.length > 0}
                       >
                         {showPassword ? <EyeOutlined /> : <EyeInvisibleOutlined />}
                       </IconButton>
@@ -157,24 +156,30 @@ export default function AuthLogin({ isDemo = false }) {
                     </MenuItem>
                     {companies.map((company) => (
                       <MenuItem key={company.empCod} value={company.empCod}>
-                        {company.nombre}
+                        {company.empCod} - {company.nombre}
                       </MenuItem>
                     ))}
                   </Select>
                 </Stack>
                 {touched.empCod && errors.empCod && <FormHelperText error>{errors.empCod}</FormHelperText>}
+                <Button
+                  variant="text"
+                  color="secondary"
+                  onClick={() => {
+                    setCompanies([]);
+                    setFieldValue('empCod', '', false);
+                    setErrors({});
+                  }}
+                  sx={{ alignSelf: 'flex-start' }}
+                >
+                  Cambiar correo
+                </Button>
               </Grid>
             )}
             <Grid sx={{ mt: -0.5 }} size={12}>
               <FormControlLabel
                 control={
-                  <Checkbox
-                    checked={remember}
-                    onChange={(event) => setRemember(event.target.checked)}
-                    color="primary"
-                    size="small"
-                    disabled={companies.length > 0}
-                  />
+                  <Checkbox checked={remember} onChange={(event) => setRemember(event.target.checked)} color="primary" size="small" />
                 }
                 label={<Typography variant="body2">Mantener la sesión iniciada</Typography>}
               />

@@ -26,4 +26,5 @@ export const updateCasinoMaster = async (catalog, id, payload) =>
   (await api.put(`${basePath}/${catalog}/${encodeURIComponent(id)}`, requestPayload(catalog, payload))).data;
 export const deleteCasinoMaster = async (catalog, id) => (await api.delete(`${basePath}/${catalog}/${encodeURIComponent(id)}`)).data;
 export const getCasinoMasterOptions = async () => (await api.get(`${basePath}/opciones`)).data;
-export const casinoProductImageUrl = (id) => `${basePath}/productos/${encodeURIComponent(id)}/imagen`;
+export const casinoProductImageUrl = (id) =>
+  api.getUri({ url: `${basePath}/productos/${encodeURIComponent(id)}/imagen` });

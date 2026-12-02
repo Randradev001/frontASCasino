@@ -25,7 +25,9 @@ const api = axios.create({
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) window.dispatchEvent(new Event('casino:unauthenticated'));
+    const incorrectCurrentPassword =
+      error.config?.url?.endsWith('/seguridad/password') && error.response?.data?.code === 'INVALID_CREDENTIALS';
+    if (error.response?.status === 401 && !incorrectCurrentPassword) window.dispatchEvent(new Event('casino:unauthenticated'));
     return Promise.reject(error);
   }
 );

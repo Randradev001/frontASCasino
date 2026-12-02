@@ -47,8 +47,15 @@ Ubicaciones principales:
 
 El menú combina dos fuentes:
 
-1. `Inicio > Panel ejecutivo`, entrada estática a `/dashboard/default`.
-2. Menú dinámico del backend, filtrado por `ASIGPROG` y roles.
+1. `Navigation` presenta los programas asignados 2/1/1–3 del sistema Dashboard,
+   conservando su estilo.
+2. El resto del menú dinámico del backend, filtrado por `ASIGPROG` y roles.
+
+El panel de tarjetas del menú lateral presenta los programas autorizados de 2/2
+directamente desde la sesión. Los endpoints de negocio conservan sus permisos.
+
+Los programas de Seguridad se presentan en el menú dinámico autorizado; no existe
+un grupo estático adicional de Administración.
 
 Traducciones críticas en `authorizedMenu.jsx`:
 

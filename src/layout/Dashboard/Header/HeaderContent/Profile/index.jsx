@@ -1,12 +1,14 @@
-import PropTypes from 'prop-types';
 import { useRef, useState } from 'react';
 
 // material-ui
-import { useTheme } from '@mui/material/styles';
 import ButtonBase from '@mui/material/ButtonBase';
 import CardContent from '@mui/material/CardContent';
 import ClickAwayListener from '@mui/material/ClickAwayListener';
 import Grid from '@mui/material/Grid';
+import List from '@mui/material/List';
+import ListItemButton from '@mui/material/ListItemButton';
+import ListItemIcon from '@mui/material/ListItemIcon';
+import ListItemText from '@mui/material/ListItemText';
 import Paper from '@mui/material/Paper';
 import Popper from '@mui/material/Popper';
 import Stack from '@mui/material/Stack';
@@ -17,45 +19,29 @@ import Typography from '@mui/material/Typography';
 import Box from '@mui/material/Box';
 
 // project imports
-import ProfileTab from './ProfileTab';
-import SettingTab from './SettingTab';
+import ChangePasswordDialog from './ChangePasswordDialog';
 import Avatar from 'components/@extended/Avatar';
 import MainCard from 'components/MainCard';
 import Transitions from 'components/@extended/Transitions';
-import IconButton from 'components/@extended/IconButton';
 import { useAuth } from 'contexts/AuthContext';
 
 // assets
 import LogoutOutlined from '@ant-design/icons/LogoutOutlined';
+import LockOutlined from '@ant-design/icons/LockOutlined';
 import SettingOutlined from '@ant-design/icons/SettingOutlined';
 import UserOutlined from '@ant-design/icons/UserOutlined';
 import avatar1 from 'assets/images/users/avatar-1.png';
 
-// tab panel wrapper
-function TabPanel({ children, value, index, ...other }) {
-  return (
-    <div role="tabpanel" hidden={value !== index} id={`profile-tabpanel-${index}`} aria-labelledby={`profile-tab-${index}`} {...other}>
-      {value === index && children}
-    </div>
-  );
-}
-
-function a11yProps(index) {
-  return {
-    id: `profile-tab-${index}`,
-    'aria-controls': `profile-tabpanel-${index}`
-  };
-}
-
 // ==============================|| HEADER CONTENT - PROFILE ||============================== //
 
 export default function Profile() {
-  const theme = useTheme();
   const { user, company, logout } = useAuth();
   const displayName = user?.nombre || user?.login || 'Usuario';
 
   const anchorRef = useRef(null);
   const [open, setOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState(0);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const handleToggle = () => {
     setOpen((prevOpen) => !prevOpen);
   };
@@ -67,22 +53,16 @@ export default function Profile() {
     setOpen(false);
   };
 
-  const [value, setValue] = useState(0);
-
-  const handleChange = (event, newValue) => {
-    setValue(newValue);
-  };
-
   return (
     <Box sx={{ flexShrink: 0, ml: 'auto' }}>
-      <Tooltip title="Profile" disableInteractive>
+      <Tooltip title="Cuenta" disableInteractive>
         <ButtonBase
           sx={(theme) => ({
             p: 0.25,
             borderRadius: 1,
             '&:focus-visible': { outline: `2px solid ${theme.vars.palette.secondary.dark}`, outlineOffset: 2 }
           })}
-          aria-label="open profile"
+          aria-label="Abrir menú de cuenta"
           ref={anchorRef}
           aria-controls={open ? 'profile-grow' : undefined}
           aria-haspopup="true"
@@ -115,7 +95,7 @@ export default function Profile() {
               <ClickAwayListener onClickAway={handleClose}>
                 <MainCard elevation={0} border={false} content={false}>
                   <CardContent sx={{ px: 2.5, pt: 3 }}>
-                    <Grid container sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Grid container sx={{ alignItems: 'center' }}>
                       <Grid>
                         <Stack direction="row" sx={{ gap: 1.25, alignItems: 'center' }}>
                           <Avatar alt={displayName} src={avatar1} sx={{ width: 32, height: 32 }} />
@@ -127,66 +107,46 @@ export default function Profile() {
                           </Stack>
                         </Stack>
                       </Grid>
-                      <Grid>
-                        <Tooltip title="Cerrar sesion">
-                          <IconButton size="large" sx={{ color: 'text.primary' }} onClick={logout}>
-                            <LogoutOutlined />
-                          </IconButton>
-                        </Tooltip>
-                      </Grid>
                     </Grid>
                   </CardContent>
 
-                  <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
-                    <Tabs variant="fullWidth" value={value} onChange={handleChange} aria-label="profile tabs">
-                      <Tab
-                        sx={{
-                          display: 'flex',
-                          flexDirection: 'row',
-                          justifyContent: 'center',
-                          alignItems: 'center',
-                          textTransform: 'capitalize',
-                          gap: 1.25,
-                          '& .MuiTab-icon': {
-                            marginBottom: 0
-                          }
-                        }}
-                        icon={<UserOutlined />}
-                        label="Profile"
-                        {...a11yProps(0)}
-                      />
-                      <Tab
-                        sx={{
-                          display: 'flex',
-                          flexDirection: 'row',
-                          justifyContent: 'center',
-                          alignItems: 'center',
-                          textTransform: 'capitalize',
-                          gap: 1.25,
-                          '& .MuiTab-icon': {
-                            marginBottom: 0
-                          }
-                        }}
-                        icon={<SettingOutlined />}
-                        label="Setting"
-                        {...a11yProps(1)}
-                      />
-                    </Tabs>
+                  <Tabs
+                    value={activeTab}
+                    onChange={(_, value) => setActiveTab(value)}
+                    variant="fullWidth"
+                    aria-label="Secciones de cuenta"
+                    sx={{ borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { minHeight: 48, textTransform: 'none' } }}
+                  >
+                    <Tab id="profile-tab-0" aria-controls="profile-panel-0" icon={<UserOutlined />} iconPosition="start" label="Perfil" />
+                    <Tab id="profile-tab-1" aria-controls="profile-panel-1" icon={<SettingOutlined />} iconPosition="start" label="Opciones" />
+                  </Tabs>
+                  <Box role="tabpanel" id={`profile-panel-${activeTab}`} aria-labelledby={`profile-tab-${activeTab}`}>
+                    <List component="nav" aria-label={activeTab === 0 ? 'Perfil' : 'Opciones'} sx={{ p: 0, '& .MuiListItemIcon-root': { minWidth: 32 } }}>
+                      {activeTab === 0 ? (
+                        <ListItemButton onClick={() => { setOpen(false); logout(); }}>
+                          <ListItemIcon><LogoutOutlined /></ListItemIcon>
+                          <ListItemText primary="Cerrar sesión" />
+                        </ListItemButton>
+                      ) : (
+                        <ListItemButton
+                          onClick={() => {
+                            setOpen(false);
+                            setChangePasswordOpen(true);
+                          }}
+                        >
+                          <ListItemIcon><LockOutlined /></ListItemIcon>
+                          <ListItemText primary="Cambiar clave" />
+                        </ListItemButton>
+                      )}
+                    </List>
                   </Box>
-                  <TabPanel value={value} index={0} dir={theme.direction}>
-                    <ProfileTab />
-                  </TabPanel>
-                  <TabPanel value={value} index={1} dir={theme.direction}>
-                    <SettingTab />
-                  </TabPanel>
                 </MainCard>
               </ClickAwayListener>
             </Paper>
           </Transitions>
         )}
       </Popper>
+      <ChangePasswordDialog open={changePasswordOpen} onClose={() => setChangePasswordOpen(false)} />
     </Box>
   );
 }
-
-TabPanel.propTypes = { children: PropTypes.node, value: PropTypes.number, index: PropTypes.number, other: PropTypes.any };

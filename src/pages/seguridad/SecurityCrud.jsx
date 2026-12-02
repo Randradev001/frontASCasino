@@ -41,13 +41,20 @@ import { useNavigate } from 'react-router-dom';
 import ListExportButtons from 'components/ListExportButtons';
 import MainCard from 'components/MainCard';
 import ChileDatePicker from 'components/ChileDatePicker';
-import { deleteSecurityCatalog, insertSecurityCatalog, listSecurityCatalog, updateSecurityCatalog } from 'api/seguridadCatalogosApi';
+import {
+  deleteSecurityCatalog,
+  insertSecurityCatalog,
+  listSecurityCatalog,
+  listSecurityCompanies,
+  updateSecurityCatalog
+} from 'api/seguridadCatalogosApi';
 import { useAuth } from 'contexts/AuthContext';
 import { gxSecurityConfig } from './gxSecurityConfig';
 import RoleAssignmentDialog from './RoleAssignmentDialog';
 import RolePermissionsDialog from './RolePermissionsDialog';
 
 const isFilled = (value) => value !== undefined && value !== null && value !== '';
+const emptyFixedValues = {};
 
 const getDisplayLabel = (label = '') => label.replace(/\s*\([^)]*\)/g, '').trim();
 
@@ -76,7 +83,7 @@ const toFormValue = (field, value) => {
     return dateValue.isValid() ? dateValue.format('YYYY-MM-DD') : String(value);
   }
 
-  return String(value);
+  return field.showCharacterCount ? String(value).trimEnd() : String(value);
 };
 
 const toPayloadValue = (field, value) => {
@@ -89,6 +96,12 @@ const toPayloadValue = (field, value) => {
 
 const formatCellValue = (field, value) => {
   if (!isFilled(value)) return '';
+
+  if (field.showOptionLabelInList) {
+    const option = field.options?.find((item) => String(item.value) === String(value));
+    if (option) return `${option.value}${field.listOptionSeparator || ' - '}${option.label}`;
+    if (field.legacyLabels?.[value]) return `${value} - ${field.legacyLabels[value]}`;
+  }
 
   if (field.type === 'date') {
     const dateValue = moment(value);
@@ -126,7 +139,7 @@ const buildInitialValues = (config, initialData, fixedValues) =>
     return values;
   }, {});
 
-const buildValidationSchema = (config) => {
+const buildValidationSchema = (config, mode) => {
   const shape = {};
 
   for (const field of config.fields) {
@@ -150,15 +163,28 @@ const buildValidationSchema = (config) => {
       if (field.exclusiveMin !== undefined) {
         validator = validator.moreThan(field.exclusiveMin, `${label} debe ser mayor a ${field.exclusiveMin}`);
       }
+
+      if (field.allowedValues) {
+        validator = validator.oneOf(field.allowedValues, `${label} debe ser ${field.allowedValues.join(' o ')}`);
+      }
     } else {
       validator = Yup.string().trim().nullable();
+      if (field.email) validator = validator.email(`${label} debe ser un correo valido`);
     }
 
-    if (field.type === 'text' && field.maxLength) {
+    if ((field.type === 'text' || field.type === 'password') && field.maxLength) {
       validator = validator.max(field.maxLength, `${label} maximo ${field.maxLength} caracteres`);
     }
 
-    if (field.required || config.primaryKey.includes(field.name)) {
+    if (field.minLength) {
+      validator = validator.test(
+        'min-length',
+        `${label} requiere al menos ${field.minLength} caracteres`,
+        (value) => !isFilled(value) || value.length >= field.minLength
+      );
+    }
+
+    if (field.required || (mode === 'create' && field.requiredOnCreate) || config.primaryKey.includes(field.name)) {
       validator = validator.required(`${label} es requerido`);
     }
 
@@ -183,8 +209,7 @@ const getDependencies = (descriptor) => {
   return Array.isArray(dependencies) ? dependencies : [dependencies];
 };
 
-const dependenciesReady = (descriptor, values = {}) =>
-  getDependencies(descriptor).every((fieldName) => isFilled(values[fieldName]));
+const dependenciesReady = (descriptor, values = {}) => getDependencies(descriptor).every((fieldName) => isFilled(values[fieldName]));
 
 const getOptions = (optionSets, descriptor, values = {}) => {
   if (descriptor.options) return descriptor.options;
@@ -196,9 +221,7 @@ const getOptions = (optionSets, descriptor, values = {}) => {
   if (!dependencies.length) return options;
   if (!dependenciesReady(descriptor, values)) return [];
 
-  return options.filter((option) =>
-    dependencies.every((fieldName) => String(option[fieldName]) === String(values[fieldName]))
-  );
+  return options.filter((option) => dependencies.every((fieldName) => String(option[fieldName]) === String(values[fieldName])));
 };
 
 const getOptionValue = (option, descriptor) => {
@@ -268,7 +291,7 @@ const usesOptionSource = (config, source) =>
 
 const MaestroForm = ({ config, mode, initialData, fixedValues, optionSets, isSubmitting, onCancel, onSubmit }) => {
   const [lookupState, setLookupState] = useState({ field: null, searchText: '' });
-  const validationSchema = useMemo(() => buildValidationSchema(config), [config]);
+  const validationSchema = useMemo(() => buildValidationSchema(config, mode), [config, mode]);
   const initialValues = useMemo(() => buildInitialValues(config, initialData, fixedValues), [config, initialData, fixedValues]);
 
   return (
@@ -286,9 +309,7 @@ const MaestroForm = ({ config, mode, initialData, fixedValues, optionSets, isSub
         const lookupRows = lookupField ? getLookupRows(lookupOptions, lookupField, lookupState.searchText) : [];
         const closeLookup = () => setLookupState({ field: null, searchText: '' });
         const clearDependentFields = (fieldName) => {
-          config.fields
-            .filter((field) => getDependencies(field).includes(fieldName))
-            .forEach((field) => setFieldValue(field.name, ''));
+          config.fields.filter((field) => getDependencies(field).includes(fieldName)).forEach((field) => setFieldValue(field.name, ''));
         };
         const selectLookupRow = (row) => {
           setFieldValue(lookupField.name, row.value);
@@ -306,7 +327,7 @@ const MaestroForm = ({ config, mode, initialData, fixedValues, optionSets, isSub
                   const isKey = config.primaryKey.includes(field.name);
                   const displayLabel = getDisplayLabel(field.label);
                   const isFixed = isFilled(fixedValues[field.name]);
-                  const isRequired = field.required || isKey;
+                  const isRequired = field.required || (mode === 'create' && field.requiredOnCreate) || isKey;
                   const hasSelectOptions = Boolean(field.options || field.optionSource);
                   const options = hasSelectOptions ? getOptions(optionSets, field, values) : [];
                   const disabled =
@@ -317,6 +338,17 @@ const MaestroForm = ({ config, mode, initialData, fixedValues, optionSets, isSub
                     !dependenciesReady(field, values);
                   const usesLookup = Boolean(field.optionSource?.lookup);
                   const selectedValue = values[field.name];
+                  const fieldError = touched[field.name] && errors[field.name] ? errors[field.name] : '';
+                  const fieldHelper = field.showCharacterCount ? (
+                    <Box component="span" sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
+                      <span>{fieldError}</span>
+                      <span aria-live="polite">
+                        {String(selectedValue || '').length}/{field.maxLength} caracteres
+                      </span>
+                    </Box>
+                  ) : (
+                    fieldError
+                  );
                   const selectedValueHasOption =
                     hasSelectOptions && options.some((option) => toFormValue(field, getOptionValue(option, field)) === selectedValue);
 
@@ -333,7 +365,7 @@ const MaestroForm = ({ config, mode, initialData, fixedValues, optionSets, isSub
                           disabled={disabled}
                           required={isRequired}
                           error={Boolean(touched[field.name] && errors[field.name])}
-                          helperText={touched[field.name] && errors[field.name] ? errors[field.name] : ''}
+                          helperText={fieldError}
                           InputProps={{
                             readOnly: true,
                             endAdornment: (
@@ -404,7 +436,7 @@ const MaestroForm = ({ config, mode, initialData, fixedValues, optionSets, isSub
                           disabled={disabled}
                           required={isRequired}
                           error={Boolean(touched[field.name] && errors[field.name])}
-                          helperText={touched[field.name] && errors[field.name] ? errors[field.name] : ''}
+                          helperText={fieldHelper}
                           inputProps={{
                             ...(field.maxLength ? { maxLength: field.maxLength } : {}),
                             ...(field.type === 'decimal' ? { step: '0.0001' } : {}),
@@ -419,7 +451,11 @@ const MaestroForm = ({ config, mode, initialData, fixedValues, optionSets, isSub
                           )}
 
                           {hasSelectOptions && isFilled(selectedValue) && !selectedValueHasOption && (
-                            <MenuItem value={selectedValue}>{selectedValue}</MenuItem>
+                            <MenuItem value={selectedValue}>
+                              {field.legacyLabels?.[selectedValue]
+                                ? `${selectedValue} - ${field.legacyLabels[selectedValue]}`
+                                : selectedValue}
+                            </MenuItem>
                           )}
 
                           {hasSelectOptions &&
@@ -543,6 +579,7 @@ const SecurityCrud = ({ catalogName }) => {
   const [searchText, setSearchText] = useState('');
   const [activeSearch, setActiveSearch] = useState('');
   const [formState, setFormState] = useState({ open: false, mode: 'create', row: null });
+  const [companyCreateOpen, setCompanyCreateOpen] = useState(false);
   const [deleteRow, setDeleteRow] = useState(null);
   const [roleAssignmentUser, setRoleAssignmentUser] = useState(null);
   const [rolePermissionsRole, setRolePermissionsRole] = useState(null);
@@ -555,6 +592,7 @@ const SecurityCrud = ({ catalogName }) => {
   const needsProgramasOptions = useMemo(() => usesOptionSource(config, 'programas'), [config]);
   const needsAccionesOptions = useMemo(() => usesOptionSource(config, 'programaAcciones'), [config]);
   const needsRolesOptions = useMemo(() => usesOptionSource(config, 'roles'), [config]);
+  const needsEmpresasOptions = useMemo(() => catalogName === 'usuarios' || usesOptionSource(config, 'empresas'), [catalogName, config]);
 
   const requiredFiltersReady = useMemo(
     () => visibleFilters.every((filter) => !filter.required || isFilled(filters[filter.name])),
@@ -613,6 +651,13 @@ const SecurityCrud = ({ catalogName }) => {
     staleTime: 5 * 60 * 1000
   });
 
+  const empresasQuery = useQuery({
+    queryKey: ['gx-seguridad', 'empresas-disponibles'],
+    queryFn: listSecurityCompanies,
+    enabled: needsEmpresasOptions,
+    staleTime: 5 * 60 * 1000
+  });
+
   const optionSets = useMemo(
     () => ({
       usuarios: usuariosQuery.data?.data || [],
@@ -620,9 +665,18 @@ const SecurityCrud = ({ catalogName }) => {
       modulos: modulosQuery.data?.data || [],
       programas: programasQuery.data?.data || [],
       programaAcciones: accionesQuery.data?.data || [],
-      roles: rolesQuery.data?.data || []
+      roles: rolesQuery.data?.data || [],
+      empresas: empresasQuery.data?.data || []
     }),
-    [usuariosQuery.data, sistemasQuery.data, modulosQuery.data, programasQuery.data, accionesQuery.data, rolesQuery.data]
+    [
+      usuariosQuery.data,
+      sistemasQuery.data,
+      modulosQuery.data,
+      programasQuery.data,
+      accionesQuery.data,
+      rolesQuery.data,
+      empresasQuery.data
+    ]
   );
 
   const rowsQuery = useQuery({
@@ -661,6 +715,23 @@ const SecurityCrud = ({ catalogName }) => {
         message: getErrorMessage(error, 'Error creando registro'),
         severity: 'error'
       });
+    }
+  });
+
+  const companyCreateMutation = useMutation({
+    mutationFn: (payload) => insertSecurityCatalog('usuariosPorEmpresa', payload),
+    onSuccess: (_data, payload) => {
+      invalidateCurrentCatalog();
+      setCompanyCreateOpen(false);
+      const destination = optionSets.empresas.find((item) => Number(item.GECODEMP) === Number(payload.targetEmpCod));
+      setSnackbar({
+        open: true,
+        message: `Usuario creado en ${destination?.GERAZSOC || `empresa ${payload.targetEmpCod}`}. La empresa conectada no cambió.`,
+        severity: 'success'
+      });
+    },
+    onError: (error) => {
+      setSnackbar({ open: true, message: getErrorMessage(error, 'Error creando usuario'), severity: 'error' });
     }
   });
 
@@ -909,6 +980,14 @@ const SecurityCrud = ({ catalogName }) => {
   return (
     <MainCard title={config.title}>
       <Stack spacing={2}>
+        {config.targetCompanyFilter && (
+          <Alert severity="info">
+            La empresa conectada ({company?.empCod || '—'}) no cambia. La empresa seleccionada define dónde se administran los usuarios.
+          </Alert>
+        )}
+        {empresasQuery.isError && (
+          <Alert severity="error">{getErrorMessage(empresasQuery.error, 'No fue posible cargar las empresas')}</Alert>
+        )}
         <Stack
           direction={{ xs: 'column', lg: 'row' }}
           justifyContent="space-between"
@@ -977,7 +1056,23 @@ const SecurityCrud = ({ catalogName }) => {
               onNotify={handleExportNotify}
             />
 
-            <Button variant="contained" startIcon={<PlusOutlined />} onClick={handleOpenCreate}>
+            {catalogName === 'usuarios' && (
+              <Button
+                variant="outlined"
+                startIcon={<UserAddOutlined />}
+                disabled={empresasQuery.isLoading || empresasQuery.isError || !optionSets.empresas.length}
+                onClick={() => setCompanyCreateOpen(true)}
+              >
+                Crear en empresa
+              </Button>
+            )}
+
+            <Button
+              variant="contained"
+              startIcon={<PlusOutlined />}
+              disabled={config.targetCompanyFilter && !requiredFiltersReady}
+              onClick={handleOpenCreate}
+            >
               {config.createLabel || 'Nuevo'}
             </Button>
           </Stack>
@@ -1035,6 +1130,31 @@ const SecurityCrud = ({ catalogName }) => {
         </DialogContent>
       </Dialog>
 
+      {catalogName === 'usuarios' && (
+        <Dialog open={companyCreateOpen} onClose={() => setCompanyCreateOpen(false)} fullWidth maxWidth="md">
+          <DialogTitle>Crear usuario en una empresa</DialogTitle>
+          <Divider />
+          <DialogContent sx={{ p: 3 }}>
+            <Stack spacing={2}>
+              <Alert severity="info">
+                Empresa conectada: {company?.nombre || company?.empCod || '—'}. Seleccione la empresa destino del usuario; su sesión no
+                cambia.
+              </Alert>
+              <MaestroForm
+                config={gxSecurityConfig.usuariosPorEmpresa}
+                mode="create"
+                initialData={null}
+                fixedValues={emptyFixedValues}
+                optionSets={optionSets}
+                isSubmitting={companyCreateMutation.isPending}
+                onCancel={() => setCompanyCreateOpen(false)}
+                onSubmit={(payload) => companyCreateMutation.mutate(payload)}
+              />
+            </Stack>
+          </DialogContent>
+        </Dialog>
+      )}
+
       <Dialog open={Boolean(deleteRow)} onClose={() => setDeleteRow(null)} fullWidth maxWidth="xs">
         <DialogTitle>Eliminar registro</DialogTitle>
 
@@ -1062,6 +1182,7 @@ const SecurityCrud = ({ catalogName }) => {
           open={Boolean(roleAssignmentUser)}
           user={roleAssignmentUser}
           companyCode={company?.empCod}
+          targetCompanyCode={config.targetCompanyFilter ? roleAssignmentUser?.targetEmpCod : undefined}
           onClose={() => setRoleAssignmentUser(null)}
           onChanged={invalidateCurrentCatalog}
           onConfigureRole={(role) => setRolePermissionsRole(role)}

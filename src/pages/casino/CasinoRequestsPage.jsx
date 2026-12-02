@@ -629,6 +629,18 @@ export default function CasinoRequestsPage() {
           {detail && <DetailBody detail={detail} />}
         </DialogContent>
         <DialogActions>
+          {detail?.canEvaluate && (
+            <Button
+              variant="contained"
+              onClick={() => {
+                const number = detail.number;
+                setDetailNumber(null);
+                navigate(`/casino/pedidos/historial?pedido=${number}`);
+              }}
+            >
+              Evaluar pedido
+            </Button>
+          )}
           {detail?.canManagePayment && (
             <>
               <Button

@@ -18,6 +18,8 @@ import { useNavigate } from 'react-router-dom';
 import { BarChart } from '@mui/x-charts/BarChart';
 import { PieChart } from '@mui/x-charts/PieChart';
 import { getCasinoDashboard, getMyOrdersDashboard } from 'api/casinoBiApi';
+import { useAuth } from 'contexts/AuthContext';
+import { hasProgram } from 'routes/PermissionRoute';
 
 const BLUE = '#00549F';
 const ORANGE = '#FF740C';
@@ -37,6 +39,7 @@ Kpi.propTypes = { label: PropTypes.string.isRequired, value: PropTypes.string.is
 
 export default function ProfileDashboardPage({ profile }) {
   const navigate = useNavigate();
+  const { permissions } = useAuth();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -182,9 +185,14 @@ export default function ProfileDashboardPage({ profile }) {
                           <TableCell>{row.statusLabel}</TableCell>
                           <TableCell align="right">{money.format(row.amount)}</TableCell>
                           <TableCell align="right">
-                            {row.status === 0 && (
+                            {row.status === 0 && hasProgram(permissions, 55, 1, 1) && (
                               <Button size="small" onClick={() => navigate(`/casino/pedidos/nuevo?borrador=${row.number}`)}>
                                 Retomar
+                              </Button>
+                            )}
+                            {row.status === 3 && (
+                              <Button size="small" onClick={() => navigate(`/casino/pedidos/historial?pedido=${row.number}`)}>
+                                Evaluar pedido
                               </Button>
                             )}
                           </TableCell>
