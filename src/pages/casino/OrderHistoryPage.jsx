@@ -2,6 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import ArrowLeftOutlined from '@ant-design/icons/ArrowLeftOutlined';
+import BellFilled from '@ant-design/icons/BellFilled';
+import BellOutlined from '@ant-design/icons/BellOutlined';
+import CheckCircleOutlined from '@ant-design/icons/CheckCircleOutlined';
+import EditOutlined from '@ant-design/icons/EditOutlined';
 import EyeOutlined from '@ant-design/icons/EyeOutlined';
 import FilterOutlined from '@ant-design/icons/FilterOutlined';
 import PlusOutlined from '@ant-design/icons/PlusOutlined';
@@ -17,6 +21,7 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import Grid from '@mui/material/Grid';
+import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
 import MenuItem from '@mui/material/MenuItem';
 import Pagination from '@mui/material/Pagination';
@@ -29,11 +34,14 @@ import TableContainer from '@mui/material/TableContainer';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
+import Tooltip from '@mui/material/Tooltip';
 import ChileDatePicker from 'components/ChileDatePicker';
 import Typography from '@mui/material/Typography';
 import { PieChart } from '@mui/x-charts/PieChart';
 
-import { evaluateCasinoOrder, getOrderHistoryDetail, getOrdersHistory } from 'api/casinoBiApi';
+import { createCasinoOrderAlert, evaluateCasinoOrder, getOrderHistoryDetail, getOrdersHistory, receiveCasinoOrder } from 'api/casinoBiApi';
+import { useAuth } from 'contexts/AuthContext';
+import { hasProgram } from 'routes/PermissionRoute';
 
 const BLUE = '#00549F';
 const ORANGE = '#FF740C';
@@ -63,12 +71,15 @@ const shortDateTime = new Intl.DateTimeFormat('es-CL', {
 });
 
 const formatDate = (value, withTime = false) => (value ? (withTime ? shortDateTime : shortDate).format(new Date(value)) : 'Sin fecha');
-const statusColor = (status) => ({ 0: 'default', 1: 'info', 2: 'warning', 3: 'success', 5: 'error' })[status] || 'default';
+const statusColor = (status) => ({ 0: 'default', 1: 'info', 2: 'warning', 3: 'success', 4: 'success', 5: 'error' })[status] || 'default';
 const evaluationLabel = (value) => ({ 0: 'Sin evaluación', 1: 'Malo', 2: 'Regular', 3: 'Bueno' })[value] || 'Sin evaluación';
 const paymentLabel = (value) => ({ 0: 'Pendiente de evaluación', 1: 'Pago liberado', 2: 'Pago bloqueado' })[value] || 'Sin control';
+const ALERT_COMMENT_LIMIT = 100;
 
 export default function OrderHistoryPage() {
   const navigate = useNavigate();
+  const { permissions } = useAuth();
+  const canEditDraft = hasProgram(permissions, 55, 1, 1);
   const [searchParams, setSearchParams] = useSearchParams();
   const [draftFilters, setDraftFilters] = useState(initialFilters);
   const [filters, setFilters] = useState(initialFilters);
@@ -84,6 +95,13 @@ export default function OrderHistoryPage() {
   const [evaluationOpen, setEvaluationOpen] = useState(false);
   const [evaluationForm, setEvaluationForm] = useState({ evaluation: 0, comment: '' });
   const [evaluationSaving, setEvaluationSaving] = useState(false);
+  const [alertOrder, setAlertOrder] = useState(null);
+  const [alertComment, setAlertComment] = useState('');
+  const [alertSaving, setAlertSaving] = useState(false);
+  const [alertError, setAlertError] = useState('');
+  const [receiveOrder, setReceiveOrder] = useState(null);
+  const [receiveSaving, setReceiveSaving] = useState(false);
+  const [receiveError, setReceiveError] = useState('');
 
   const loadHistory = useCallback(async () => {
     setLoading(true);
@@ -163,6 +181,50 @@ export default function OrderHistoryPage() {
       setDetailError(requestError.response?.data?.message || 'No fue posible registrar la evaluación.');
     } finally {
       setEvaluationSaving(false);
+    }
+  };
+
+  const openAlert = (order) => {
+    setAlertOrder(order);
+    setAlertComment(order.alertComment || '');
+    setAlertError('');
+  };
+
+  const submitAlert = async () => {
+    if (!alertOrder || alertOrder.alert || !alertComment.trim()) return;
+    setAlertSaving(true);
+    setAlertError('');
+    try {
+      const saved = await createCasinoOrderAlert(alertOrder.number, alertComment.trim());
+      setHistory((current) =>
+        current
+          ? { ...current, orders: current.orders.map((order) => (order.number === saved.number ? { ...order, ...saved } : order)) }
+          : current
+      );
+      setAlertOrder(null);
+    } catch (requestError) {
+      setAlertError(requestError.response?.data?.message || 'No fue posible registrar la alerta.');
+    } finally {
+      setAlertSaving(false);
+    }
+  };
+
+  const submitReceive = async () => {
+    if (!receiveOrder || receiveSaving) return;
+    setReceiveSaving(true);
+    setReceiveError('');
+    try {
+      const received = await receiveCasinoOrder(receiveOrder.number);
+      setHistory((current) => current ? {
+        ...current,
+        orders: current.orders.map((order) => order.number === received.number ? { ...order, ...received } : order)
+      } : current);
+      setReceiveOrder(null);
+      await loadHistory();
+    } catch (requestError) {
+      setReceiveError(requestError.response?.data?.message || 'No fue posible marcar el pedido como recibido.');
+    } finally {
+      setReceiveSaving(false);
     }
   };
 
@@ -448,6 +510,7 @@ export default function OrderHistoryPage() {
                         <TableCell>Casino / destino</TableCell>
                         <TableCell>Entrega</TableCell>
                         <TableCell>Estado</TableCell>
+                        <TableCell align="center">Alerta</TableCell>
                         <TableCell align="right">Resumen</TableCell>
                         <TableCell align="center">Detalle</TableCell>
                       </TableRow>
@@ -479,6 +542,21 @@ export default function OrderHistoryPage() {
                           <TableCell>
                             <Chip size="small" variant="outlined" color={statusColor(order.status)} label={order.statusLabel} />
                           </TableCell>
+                          <TableCell align="center">
+                            <Tooltip title={order.alertStatus === 2 ? 'Alerta vista' : order.alert ? 'Ver glosa de la alerta' : 'Registrar alerta'}>
+                              <IconButton
+                                size="small"
+                                color={order.alertStatus === 2 ? 'success' : order.alert ? 'warning' : 'default'}
+                                aria-label={`${order.alertStatus === 2 ? 'Ver alerta vista' : order.alert ? 'Ver alerta' : 'Registrar alerta'} del pedido ${order.number}`}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  openAlert(order);
+                                }}
+                              >
+                                {order.alert ? <BellFilled /> : <BellOutlined />}
+                              </IconButton>
+                            </Tooltip>
+                          </TableCell>
                           <TableCell align="right">
                             <Typography variant="subtitle2">{money.format(order.amount)}</Typography>
                             <Typography variant="caption" color="text.secondary">
@@ -486,6 +564,18 @@ export default function OrderHistoryPage() {
                             </Typography>
                           </TableCell>
                           <TableCell align="center">
+                            {order.status === 0 && canEditDraft && (
+                              <Button
+                                size="small"
+                                startIcon={<EditOutlined />}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  navigate(`/casino/pedidos/nuevo?borrador=${order.number}`);
+                                }}
+                              >
+                                Modificar
+                              </Button>
+                            )}
                             <Button
                               size="small"
                               startIcon={<EyeOutlined />}
@@ -494,14 +584,26 @@ export default function OrderHistoryPage() {
                                 openDetail(order.number);
                               }}
                             >
-                              {history.metadata.scope === 'own' && order.status === 3 ? 'Evaluar' : 'Ver'}
+                              {history.metadata.scope === 'own' && [3, 4].includes(order.status) ? 'Evaluar' : 'Ver'}
                             </Button>
+                            {order.status === 3 && (
+                              <Tooltip title="Marcar pedido como recibido">
+                                <IconButton
+                                  size="small"
+                                  color="success"
+                                  aria-label={`Marcar pedido ${order.number} como recibido`}
+                                  onClick={() => { setReceiveError(''); setReceiveOrder(order); }}
+                                >
+                                  <CheckCircleOutlined />
+                                </IconButton>
+                              </Tooltip>
+                            )}
                           </TableCell>
                         </TableRow>
                       ))}
                       {!history.orders.length && (
                         <TableRow>
-                          <TableCell colSpan={7}>
+                          <TableCell colSpan={8}>
                             <Alert severity="info">No hay pedidos para los filtros seleccionados.</Alert>
                           </TableCell>
                         </TableRow>
@@ -693,7 +795,73 @@ export default function OrderHistoryPage() {
           )}
         </DialogContent>
         <DialogActions>
+          {detail?.status === 0 && canEditDraft && (
+            <Button
+              startIcon={<EditOutlined />}
+              onClick={() => navigate(`/casino/pedidos/nuevo?borrador=${detail.number}`)}
+            >
+              Modificar pedido
+            </Button>
+          )}
           <Button onClick={closeDetail}>Cerrar</Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog open={Boolean(receiveOrder)} onClose={() => !receiveSaving && setReceiveOrder(null)} fullWidth maxWidth="xs">
+        <DialogTitle>Marcar pedido #{receiveOrder?.number} como recibido</DialogTitle>
+        <DialogContent dividers>
+          <Typography>Confirma la recepción de este pedido entregado.</Typography>
+          {receiveError && <Alert severity="error" sx={{ mt: 2 }}>{receiveError}</Alert>}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setReceiveOrder(null)} disabled={receiveSaving}>Cancelar</Button>
+          <Button variant="contained" color="success" onClick={submitReceive} disabled={receiveSaving}>
+            {receiveSaving ? 'Guardando…' : 'Confirmar recepción'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog open={Boolean(alertOrder)} onClose={() => !alertSaving && setAlertOrder(null)} fullWidth maxWidth="sm">
+        <DialogTitle>{alertOrder?.alertStatus === 2 ? 'Alerta vista' : alertOrder?.alert ? 'Alerta activa' : 'Registrar alerta'} · Pedido #{alertOrder?.number}</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={2}>
+            {alertOrder?.alertStatus === 2 ? (
+              <>
+                <Box>
+                  <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+                    Glosa de la alerta
+                  </Typography>
+                  <Paper variant="outlined" sx={{ p: 2, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                    {alertComment || 'Sin glosa registrada.'}
+                  </Paper>
+                </Box>
+                <Typography variant="body2" color="text.secondary">
+                  Vista el {alertOrder.alertSeenAt ? formatDate(alertOrder.alertSeenAt, true) : 'Sin fecha registrada'}
+                </Typography>
+              </>
+            ) : (
+              <TextField
+                autoFocus={!alertOrder?.alert}
+                fullWidth
+                multiline
+                minRows={3}
+                label="Glosa de la alerta"
+                value={alertComment}
+                onChange={(event) => setAlertComment(event.target.value)}
+                slotProps={{ input: { readOnly: Boolean(alertOrder?.alert) }, htmlInput: { maxLength: ALERT_COMMENT_LIMIT } }}
+                helperText={`${alertComment.length}/${ALERT_COMMENT_LIMIT} caracteres`}
+              />
+            )}
+            {alertError && <Alert severity="error">{alertError}</Alert>}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAlertOrder(null)} disabled={alertSaving}>
+            {alertOrder?.alert ? 'Cerrar' : 'Cancelar'}
+          </Button>
+          {!alertOrder?.alert && (
+            <Button variant="contained" onClick={submitAlert} disabled={alertSaving || !alertComment.trim()}>
+              {alertSaving ? 'Guardando…' : 'Activar alerta'}
+            </Button>
+          )}
         </DialogActions>
       </Dialog>
       <Dialog open={evaluationOpen} onClose={() => !evaluationSaving && setEvaluationOpen(false)} fullWidth maxWidth="sm">

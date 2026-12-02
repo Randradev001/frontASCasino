@@ -6,6 +6,7 @@ import ArrowLeftOutlined from '@ant-design/icons/ArrowLeftOutlined';
 import CheckOutlined from '@ant-design/icons/CheckOutlined';
 import EnvironmentOutlined from '@ant-design/icons/EnvironmentOutlined';
 import MinusOutlined from '@ant-design/icons/MinusOutlined';
+import FilePdfOutlined from '@ant-design/icons/FilePdfOutlined';
 import PlusOutlined from '@ant-design/icons/PlusOutlined';
 import SaveOutlined from '@ant-design/icons/SaveOutlined';
 import SearchOutlined from '@ant-design/icons/SearchOutlined';
@@ -59,6 +60,7 @@ const BLUE = '#00549F';
 const ORANGE = '#FF740C';
 const money = new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 });
 const integer = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 0 });
+const MAX_PDF_BYTES = 3 * 1024 * 1024;
 
 const tomorrow = () => {
   const date = new Date();
@@ -249,6 +251,8 @@ export default function NewOrderPage() {
   const [confirmSendOpen, setConfirmSendOpen] = useState(false);
   const [success, setSuccess] = useState(null);
   const [notice, setNotice] = useState('');
+  const [pdfFile, setPdfFile] = useState(null);
+  const [existingPdfName, setExistingPdfName] = useState(null);
 
   useEffect(() => {
     getOrderContext()
@@ -267,6 +271,7 @@ export default function NewOrderPage() {
         }));
         if (draftNumber) {
           const draft = await getOrderDraft(draftNumber);
+          setSelectedRequester(draft.requester);
           setForm({
             requesterRut: String(draft.requesterRut),
             casinoId: draft.casinoId,
@@ -277,6 +282,7 @@ export default function NewOrderPage() {
             description: draft.description
           });
           setQuantities(Object.fromEntries(draft.lines.map((line) => [line.productCode, line.quantity])));
+          setExistingPdfName(draft.pdfName);
           setNotice(`Retomando borrador #${draft.number}`);
         }
         if (!response.requester && response.canManageOthers) setRequesterDialog(true);
@@ -366,6 +372,9 @@ export default function NewOrderPage() {
   };
 
   const validate = () => {
+    if (pdfFile && (!/\.pdf$/i.test(pdfFile.name) || pdfFile.size < 1 || pdfFile.size > MAX_PDF_BYTES)) {
+      return 'Seleccione un PDF de hasta 3 MB.';
+    }
     if (!form.requesterRut || !form.casinoId || !form.destinationId || !form.motiveId || !form.deliveryDate || !form.deliveryTime) {
       return 'Complete solicitante, casino, destino, motivo, fecha y hora.';
     }
@@ -407,7 +416,7 @@ export default function NewOrderPage() {
         description: form.description,
         lines: cart.map((product) => ({ productCode: product.id, quantity: product.quantity }))
       };
-      draft = draftNumber ? await updateOrderDraft(draftNumber, payload) : await createOrderDraft(payload);
+      draft = draftNumber ? await updateOrderDraft(draftNumber, payload, pdfFile) : await createOrderDraft(payload, pdfFile);
       const result = sendAfterCreate ? await sendOrder(draft.number) : draft;
       if (sendAfterCreate) navigate(`/casino/pedidos/historial?pedido=${encodeURIComponent(result.number)}`);
       else setSuccess(result);
@@ -648,6 +657,35 @@ export default function NewOrderPage() {
                     helperText={`${form.description.length}/400 caracteres`}
                     onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}
                   />
+                </Grid>
+                <Grid size={12}>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
+                    <Button component="label" variant="outlined" startIcon={<FilePdfOutlined />} disabled={submitting}>
+                      Seleccionar PDF
+                      <input
+                        hidden
+                        type="file"
+                        accept=".pdf,application/pdf"
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          event.target.value = '';
+                          if (!file) return;
+                          if (!/\.pdf$/i.test(file.name) || file.size < 1 || file.size > MAX_PDF_BYTES || (file.type && file.type !== 'application/pdf')) {
+                            setPdfFile(null);
+                            setError('Seleccione un PDF de hasta 3 MB.');
+                            return;
+                          }
+                          setPdfFile(file);
+                          setError('');
+                        }}
+                      />
+                    </Button>
+                    <Typography variant="body2" color="text.secondary">
+                      {pdfFile?.name || existingPdfName || 'Archivo opcional · máximo 3 MB'}
+                    </Typography>
+                    {pdfFile && <Button size="small" onClick={() => setPdfFile(null)}>Quitar selección</Button>}
+                  </Stack>
+                  {existingPdfName && pdfFile && <Typography variant="caption" color="text.secondary">El PDF seleccionado reemplazará el del borrador.</Typography>}
                 </Grid>
               </Grid>
             </Paper>

@@ -17,6 +17,12 @@ export const getOrdersHistory = async (params = {}) =>
 export const getOrderHistoryDetail = async (number) =>
   (await api.get(`/backendDocker/casino/bi/pedidos/${encodeURIComponent(number)}`)).data;
 
+export const createCasinoOrderAlert = async (number, comment) =>
+  (await api.post(`/backendDocker/casino/bi/pedidos/${encodeURIComponent(number)}/alerta`, { comment })).data;
+
+export const receiveCasinoOrder = async (number) =>
+  (await api.post(`/backendDocker/casino/bi/pedidos/${encodeURIComponent(number)}/recibir`)).data;
+
 export const evaluateCasinoOrder = async (number, payload) =>
   (await api.post(`/backendDocker/casino/pedidos/${encodeURIComponent(number)}/evaluacion`, payload)).data;
 

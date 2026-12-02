@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import ArrowLeftOutlined from '@ant-design/icons/ArrowLeftOutlined';
+import BellFilled from '@ant-design/icons/BellFilled';
 import CheckOutlined from '@ant-design/icons/CheckOutlined';
 import CheckCircleOutlined from '@ant-design/icons/CheckCircleOutlined';
 import CloseOutlined from '@ant-design/icons/CloseOutlined';
+import DownloadOutlined from '@ant-design/icons/DownloadOutlined';
 import EyeOutlined from '@ant-design/icons/EyeOutlined';
 import HistoryOutlined from '@ant-design/icons/HistoryOutlined';
 import ReloadOutlined from '@ant-design/icons/ReloadOutlined';
@@ -38,9 +40,11 @@ import {
   addCasinoOrderObservation,
   approveCasinoRequest,
   deliverCasinoRequest,
+  downloadCasinoRequestPdf,
   getCasinoRequestDetail,
   getCasinoRequests,
   getRequesterCasinoHistory,
+  markCasinoAlertSeen,
   rejectCasinoRequest,
   setCasinoPaymentControl
 } from 'api/casinoSolicitudesApi';
@@ -60,7 +64,7 @@ const dateTimeFormat = new Intl.DateTimeFormat('es-CL', {
 });
 
 const formatDate = (value, withTime = false) => (value ? (withTime ? dateTimeFormat : dateFormat).format(new Date(value)) : 'Sin fecha');
-const statusColor = (status) => ({ 1: 'info', 2: 'warning', 3: 'success', 5: 'error' })[status] || 'default';
+const statusColor = (status) => ({ 1: 'info', 2: 'warning', 3: 'success', 4: 'success', 5: 'error' })[status] || 'default';
 const evaluationLabel = (value) => ({ 0: 'Sin evaluación', 1: 'Malo', 2: 'Regular', 3: 'Bueno' })[value] || 'Sin evaluación';
 const paymentLabel = (value) => ({ 0: 'Pendiente de evaluación', 1: 'Pago liberado', 2: 'Pago bloqueado' })[value] || 'Sin control';
 const inputDate = (value) => (value ? new Date(value).toISOString().slice(0, 10) : '');
@@ -227,6 +231,7 @@ export default function CasinoRequestsPage() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [dialogLoading, setDialogLoading] = useState(false);
   const [dialogError, setDialogError] = useState('');
+  const [pdfDownloading, setPdfDownloading] = useState(false);
   const [decision, setDecision] = useState(null);
   const [deliveryOrder, setDeliveryOrder] = useState(null);
   const [currentMoment, setCurrentMoment] = useState(new Date());
@@ -234,6 +239,9 @@ export default function CasinoRequestsPage() {
   const [saving, setSaving] = useState(false);
   const [evaluationAction, setEvaluationAction] = useState(null);
   const [evaluationComment, setEvaluationComment] = useState('');
+  const [alertOrder, setAlertOrder] = useState(null);
+  const [alertSaving, setAlertSaving] = useState(false);
+  const [alertError, setAlertError] = useState('');
 
   const loadRequests = useCallback(async () => {
     setLoading(true);
@@ -269,6 +277,27 @@ export default function CasinoRequestsPage() {
       setDialogError(requestError.response?.data?.message || 'No fue posible cargar el detalle.');
     } finally {
       setDialogLoading(false);
+    }
+  };
+
+  const downloadPdf = async () => {
+    if (!detail?.hasPdf) return;
+    setPdfDownloading(true);
+    setDialogError('');
+    try {
+      const blob = await downloadCasinoRequestPdf(detail.number);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = detail.pdfName || `solicitud-${detail.number}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setDialogError('No fue posible descargar el PDF de la solicitud.');
+    } finally {
+      setPdfDownloading(false);
     }
   };
 
@@ -334,6 +363,22 @@ export default function CasinoRequestsPage() {
   };
 
   const currentTiming = deliveryOrder ? timingAt(deliveryOrder.deliveryTime, currentMoment) : null;
+
+  const submitMarkAlertSeen = async () => {
+    if (!alertOrder || alertOrder.alertStatus !== 1 || alertSaving) return;
+    setAlertSaving(true);
+    setAlertError('');
+    try {
+      await markCasinoAlertSeen(alertOrder.number);
+      setNotice(`Alerta del pedido #${alertOrder.number} marcada como vista.`);
+      setAlertOrder(null);
+      await loadRequests();
+    } catch (requestError) {
+      setAlertError(requestError.response?.data?.message || 'No fue posible marcar la alerta como vista.');
+    } finally {
+      setAlertSaving(false);
+    }
+  };
 
   const submitEvaluationAction = async () => {
     setSaving(true);
@@ -477,6 +522,7 @@ export default function CasinoRequestsPage() {
                   { id: 1, name: 'Enviado al casino' },
                   { id: 2, name: 'En preparación' },
                   { id: 3, name: 'Entregado' },
+                  { id: 4, name: 'Recibido' },
                   { id: 5, name: 'Anulado' }
                 ]
               ).map((item) => (
@@ -590,6 +636,16 @@ export default function CasinoRequestsPage() {
                             Entregar pedido
                           </Button>
                         )}
+                        {order.alertStatus > 0 && (
+                          <Button
+                            size="small"
+                            color={order.alertStatus === 2 ? 'success' : 'warning'}
+                            startIcon={<BellFilled />}
+                            onClick={() => { setAlertError(''); setAlertOrder(order); }}
+                          >
+                            {order.alertStatus === 2 ? 'Vista' : 'Alerta'}
+                          </Button>
+                        )}
                         {order.canDecide && (
                           <Button size="small" color="error" startIcon={<CloseOutlined />} onClick={() => openDecision('reject', order)}>
                             Rechazar
@@ -629,6 +685,11 @@ export default function CasinoRequestsPage() {
           {detail && <DetailBody detail={detail} />}
         </DialogContent>
         <DialogActions>
+          {detail?.hasPdf && (
+            <Button startIcon={<DownloadOutlined />} onClick={downloadPdf} disabled={pdfDownloading}>
+              {pdfDownloading ? 'Descargando…' : 'Descargar PDF'}
+            </Button>
+          )}
           {detail?.canEvaluate && (
             <Button
               variant="contained"
@@ -672,6 +733,30 @@ export default function CasinoRequestsPage() {
             </>
           )}
           <Button onClick={() => setDetailNumber(null)}>Cerrar</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(alertOrder)} onClose={() => !alertSaving && setAlertOrder(null)} fullWidth maxWidth="sm">
+        <DialogTitle>{alertOrder?.alertStatus === 2 ? 'Alerta vista' : 'Alerta'} del pedido #{alertOrder?.number}</DialogTitle>
+        <DialogContent dividers>
+          <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+            Glosa de la alerta
+          </Typography>
+          <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{alertOrder?.alertComment || 'Sin glosa registrada.'}</Typography>
+          {alertOrder?.alertStatus === 2 && alertOrder.alertSeenAt && (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+              Vista el {formatDate(alertOrder.alertSeenAt, true)}
+            </Typography>
+          )}
+          {alertError && <Alert severity="error" sx={{ mt: 2 }}>{alertError}</Alert>}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAlertOrder(null)} disabled={alertSaving}>Cerrar</Button>
+          {alertOrder?.alertStatus === 1 && (
+            <Button variant="contained" onClick={submitMarkAlertSeen} disabled={alertSaving}>
+              {alertSaving ? 'Guardando…' : 'Marcar como visto'}
+            </Button>
+          )}
         </DialogActions>
       </Dialog>
 

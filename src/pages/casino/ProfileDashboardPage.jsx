@@ -190,7 +190,7 @@ export default function ProfileDashboardPage({ profile }) {
                                 Retomar
                               </Button>
                             )}
-                            {row.status === 3 && (
+                            {[3, 4].includes(row.status) && (
                               <Button size="small" onClick={() => navigate(`/casino/pedidos/historial?pedido=${row.number}`)}>
                                 Evaluar pedido
                               </Button>

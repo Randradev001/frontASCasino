@@ -42,7 +42,7 @@ const initialDates = () => {
   from.setDate(from.getDate() - 30);
   return { from: localDate(from), to: localDate(to) };
 };
-const STATUS = { 0: 'Borrador', 1: 'Enviado', 2: 'En preparación', 3: 'Entregado', 5: 'Anulado' };
+const STATUS = { 0: 'Borrador', 1: 'Enviado', 2: 'En preparación', 3: 'Entregado', 4: 'Recibido', 5: 'Anulado' };
 const PAYMENT = { 0: 'Sin control', 1: 'Liberado', 2: 'Bloqueado' };
 const EVALUATION = { 0: 'Sin evaluación', 1: 'Malo', 2: 'Regular', 3: 'Bueno' };
 

@@ -7,8 +7,22 @@ export const getOrderContext = async () => (await api.get(`${basePath}/contexto`
 export const casinoOrderProductImageUrl = (id) =>
   api.getUri({ url: `${basePath}/productos/${encodeURIComponent(id)}/imagen` });
 
-export const createOrderDraft = async (payload) => (await api.post(basePath, payload)).data;
+const orderRequest = (payload, pdf) => {
+  if (!pdf) return { body: payload };
+  const body = new FormData();
+  body.append('payload', JSON.stringify(payload));
+  body.append('pdf', pdf);
+  return { body, config: { headers: { 'Content-Type': undefined } } };
+};
+
+export const createOrderDraft = async (payload, pdf) => {
+  const request = orderRequest(payload, pdf);
+  return (await api.post(basePath, request.body, request.config)).data;
+};
 export const getOrderDraft = async (number) => (await api.get(`${basePath}/${encodeURIComponent(number)}/borrador`)).data;
-export const updateOrderDraft = async (number, payload) => (await api.put(`${basePath}/${encodeURIComponent(number)}`, payload)).data;
+export const updateOrderDraft = async (number, payload, pdf) => {
+  const request = orderRequest(payload, pdf);
+  return (await api.put(`${basePath}/${encodeURIComponent(number)}`, request.body, request.config)).data;
+};
 
 export const sendOrder = async (number) => (await api.post(`${basePath}/${encodeURIComponent(number)}/enviar`)).data;
