@@ -54,7 +54,6 @@ import RoleAssignmentDialog from './RoleAssignmentDialog';
 import RolePermissionsDialog from './RolePermissionsDialog';
 
 const isFilled = (value) => value !== undefined && value !== null && value !== '';
-const emptyFixedValues = {};
 
 const getDisplayLabel = (label = '') => label.replace(/\s*\([^)]*\)/g, '').trim();
 
@@ -579,7 +578,6 @@ const SecurityCrud = ({ catalogName }) => {
   const [searchText, setSearchText] = useState('');
   const [activeSearch, setActiveSearch] = useState('');
   const [formState, setFormState] = useState({ open: false, mode: 'create', row: null });
-  const [companyCreateOpen, setCompanyCreateOpen] = useState(false);
   const [deleteRow, setDeleteRow] = useState(null);
   const [roleAssignmentUser, setRoleAssignmentUser] = useState(null);
   const [rolePermissionsRole, setRolePermissionsRole] = useState(null);
@@ -592,7 +590,7 @@ const SecurityCrud = ({ catalogName }) => {
   const needsProgramasOptions = useMemo(() => usesOptionSource(config, 'programas'), [config]);
   const needsAccionesOptions = useMemo(() => usesOptionSource(config, 'programaAcciones'), [config]);
   const needsRolesOptions = useMemo(() => usesOptionSource(config, 'roles'), [config]);
-  const needsEmpresasOptions = useMemo(() => catalogName === 'usuarios' || usesOptionSource(config, 'empresas'), [catalogName, config]);
+  const needsEmpresasOptions = useMemo(() => usesOptionSource(config, 'empresas'), [config]);
 
   const requiredFiltersReady = useMemo(
     () => visibleFilters.every((filter) => !filter.required || isFilled(filters[filter.name])),
@@ -715,23 +713,6 @@ const SecurityCrud = ({ catalogName }) => {
         message: getErrorMessage(error, 'Error creando registro'),
         severity: 'error'
       });
-    }
-  });
-
-  const companyCreateMutation = useMutation({
-    mutationFn: (payload) => insertSecurityCatalog('usuariosPorEmpresa', payload),
-    onSuccess: (_data, payload) => {
-      invalidateCurrentCatalog();
-      setCompanyCreateOpen(false);
-      const destination = optionSets.empresas.find((item) => Number(item.GECODEMP) === Number(payload.targetEmpCod));
-      setSnackbar({
-        open: true,
-        message: `Usuario creado en ${destination?.GERAZSOC || `empresa ${payload.targetEmpCod}`}. La empresa conectada no cambió.`,
-        severity: 'success'
-      });
-    },
-    onError: (error) => {
-      setSnackbar({ open: true, message: getErrorMessage(error, 'Error creando usuario'), severity: 'error' });
     }
   });
 
@@ -1056,17 +1037,6 @@ const SecurityCrud = ({ catalogName }) => {
               onNotify={handleExportNotify}
             />
 
-            {catalogName === 'usuarios' && (
-              <Button
-                variant="outlined"
-                startIcon={<UserAddOutlined />}
-                disabled={empresasQuery.isLoading || empresasQuery.isError || !optionSets.empresas.length}
-                onClick={() => setCompanyCreateOpen(true)}
-              >
-                Crear en empresa
-              </Button>
-            )}
-
             <Button
               variant="contained"
               startIcon={<PlusOutlined />}
@@ -1129,31 +1099,6 @@ const SecurityCrud = ({ catalogName }) => {
           />
         </DialogContent>
       </Dialog>
-
-      {catalogName === 'usuarios' && (
-        <Dialog open={companyCreateOpen} onClose={() => setCompanyCreateOpen(false)} fullWidth maxWidth="md">
-          <DialogTitle>Crear usuario en una empresa</DialogTitle>
-          <Divider />
-          <DialogContent sx={{ p: 3 }}>
-            <Stack spacing={2}>
-              <Alert severity="info">
-                Empresa conectada: {company?.nombre || company?.empCod || '—'}. Seleccione la empresa destino del usuario; su sesión no
-                cambia.
-              </Alert>
-              <MaestroForm
-                config={gxSecurityConfig.usuariosPorEmpresa}
-                mode="create"
-                initialData={null}
-                fixedValues={emptyFixedValues}
-                optionSets={optionSets}
-                isSubmitting={companyCreateMutation.isPending}
-                onCancel={() => setCompanyCreateOpen(false)}
-                onSubmit={(payload) => companyCreateMutation.mutate(payload)}
-              />
-            </Stack>
-          </DialogContent>
-        </Dialog>
-      )}
 
       <Dialog open={Boolean(deleteRow)} onClose={() => setDeleteRow(null)} fullWidth maxWidth="xs">
         <DialogTitle>Eliminar registro</DialogTitle>
