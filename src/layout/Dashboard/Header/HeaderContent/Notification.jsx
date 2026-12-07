@@ -1,66 +1,111 @@
-import { useRef, useState } from 'react';
-
-// material-ui
+import { useEffect, useRef, useState } from 'react';
 import useMediaQuery from '@mui/material/useMediaQuery';
-import Avatar from '@mui/material/Avatar';
+import Alert from '@mui/material/Alert';
 import Badge from '@mui/material/Badge';
+import Box from '@mui/material/Box';
+import CircularProgress from '@mui/material/CircularProgress';
 import ClickAwayListener from '@mui/material/ClickAwayListener';
 import List from '@mui/material/List';
-import ListItem from '@mui/material/ListItem';
 import ListItemButton from '@mui/material/ListItemButton';
-import ListItemAvatar from '@mui/material/ListItemAvatar';
 import ListItemText from '@mui/material/ListItemText';
 import Paper from '@mui/material/Paper';
 import Popper from '@mui/material/Popper';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import Box from '@mui/material/Box';
-
-// project imports
 import MainCard from 'components/MainCard';
 import IconButton from 'components/@extended/IconButton';
 import Transitions from 'components/@extended/Transitions';
-
-// assets
+import { useAuth } from 'contexts/AuthContext';
+import { getCasinoNotifications, markCasinoNotificationRead } from 'api/casinoNotificacionesApi';
 import BellOutlined from '@ant-design/icons/BellOutlined';
 import CheckCircleOutlined from '@ant-design/icons/CheckCircleOutlined';
-import GiftOutlined from '@ant-design/icons/GiftOutlined';
-import MessageOutlined from '@ant-design/icons/MessageOutlined';
-import SettingOutlined from '@ant-design/icons/SettingOutlined';
 
-// sx styles
-const avatarSX = {
-  width: 36,
-  height: 36,
-  fontSize: '1rem'
-};
-
-const actionSX = {
-  mt: '6px',
-  ml: 1,
-  top: 'auto',
-  right: 'auto',
-  alignSelf: 'flex-start',
-
-  transform: 'none'
-};
-
-// ==============================|| HEADER CONTENT - NOTIFICATION ||============================== //
+const dateTime = new Intl.DateTimeFormat('es-CL', { dateStyle: 'short', timeStyle: 'short' });
+const formatDate = (value) => (value ? dateTime.format(new Date(value)) : '');
 
 export default function Notification() {
   const downMD = useMediaQuery((theme) => theme.breakpoints.down('md'));
-
+  const { company, user } = useAuth();
+  const identity = `${company?.empCod || ''}:${user?.login || ''}`;
   const anchorRef = useRef(null);
-  const [read, setRead] = useState(2);
   const [open, setOpen] = useState(false);
-  const handleToggle = () => {
-    setOpen((prevOpen) => !prevOpen);
+  const [items, setItems] = useState([]);
+  const [unread, setUnread] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [unavailable, setUnavailable] = useState(false);
+  const [error, setError] = useState('');
+  const [marking, setMarking] = useState(false);
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    setItems([]);
+    setUnread(0);
+    setLoading(true);
+    setUnavailable(false);
+    setError('');
+  }, [identity]);
+
+  useEffect(() => {
+    if (!company?.empCod || !user?.login) return undefined;
+    let active = true;
+    let inFlight = false;
+    let denied = false;
+    const load = async () => {
+      if (!active || inFlight || denied || document.hidden) return;
+      inFlight = true;
+      try {
+        const result = await getCasinoNotifications();
+        if (!active) return;
+        setItems(Array.isArray(result.items) ? result.items : []);
+        setUnread(Number(result.unread) || 0);
+        setError('');
+        setUnavailable(false);
+      } catch (cause) {
+        if (!active) return;
+        if (cause.response?.status === 403) {
+          denied = true;
+          setUnavailable(true);
+        } else {
+          setError('No fue posible consultar las notificaciones.');
+        }
+      } finally {
+        inFlight = false;
+        if (active) setLoading(false);
+      }
+    };
+    load();
+    const timer = window.setInterval(load, 15000);
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', load);
+    };
+  }, [company?.empCod, user?.login, reload]);
+
+  const markRead = async (id) => {
+    if (marking) return;
+    setMarking(true);
+    try {
+      await markCasinoNotificationRead(id);
+      if (id === 'todas') {
+        setItems((current) => current.map((item) => ({ ...item, read: true })));
+        setUnread(0);
+      } else {
+        setItems((current) => current.map((item) => (item.id === id ? { ...item, read: true } : item)));
+        setUnread((current) => Math.max(0, current - 1));
+      }
+      setError('');
+      setReload((current) => current + 1);
+    } catch {
+      setError('No fue posible marcar la notificación como leída.');
+    } finally {
+      setMarking(false);
+    }
   };
 
   const handleClose = (event) => {
-    if (anchorRef.current && anchorRef.current.contains(event.target)) {
-      return;
-    }
+    if (anchorRef.current?.contains(event.target)) return;
     setOpen(false);
   };
 
@@ -69,25 +114,23 @@ export default function Notification() {
       <IconButton
         color="secondary"
         variant="light"
-        sx={(theme) => ({
-          color: 'text.primary',
-          bgcolor: open ? 'grey.100' : 'transparent'
-        })}
-        aria-label="open profile"
+        sx={{ color: 'text.primary', bgcolor: open ? 'grey.100' : 'transparent' }}
+        aria-label="Abrir notificaciones"
         ref={anchorRef}
-        aria-controls={open ? 'profile-grow' : undefined}
+        aria-controls={open ? 'casino-notifications' : undefined}
         aria-haspopup="true"
-        onClick={handleToggle}
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
       >
-        <Badge badgeContent={read} color="primary">
+        <Badge badgeContent={unread} color="primary">
           <BellOutlined />
         </Badge>
       </IconButton>
       <Popper
+        id="casino-notifications"
         placement={downMD ? 'bottom' : 'bottom-end'}
         open={open}
         anchorEl={anchorRef.current}
-        role={undefined}
         transition
         disablePortal
         popperOptions={{ modifiers: [{ name: 'offset', options: { offset: [downMD ? -5 : 0, 9] } }] }}
@@ -97,153 +140,66 @@ export default function Notification() {
             <Paper sx={(theme) => ({ boxShadow: theme.customShadows.z1, width: '100%', minWidth: 285, maxWidth: { xs: 285, md: 420 } })}>
               <ClickAwayListener onClickAway={handleClose}>
                 <MainCard
-                  title="Notification"
+                  title="Notificaciones"
                   elevation={0}
                   border={false}
                   content={false}
                   secondary={
-                    <>
-                      {read > 0 && (
-                        <Tooltip title="Mark as all read">
-                          <IconButton color="success" size="small" onClick={() => setRead(0)}>
+                    unread > 0 && !unavailable ? (
+                      <Tooltip title="Marcar todas como leídas">
+                        <span>
+                          <IconButton
+                            color="success"
+                            size="small"
+                            disabled={marking}
+                            aria-label="Marcar todas como leídas"
+                            onClick={() => markRead('todas')}
+                          >
                             <CheckCircleOutlined style={{ fontSize: '1.15rem' }} />
                           </IconButton>
-                        </Tooltip>
-                      )}
-                    </>
+                        </span>
+                      </Tooltip>
+                    ) : null
                   }
                 >
-                  <List
-                    component="nav"
-                    sx={{
-                      p: 0,
-                      '& .MuiListItemButton-root': {
-                        py: 0.5,
-                        px: 2,
-                        '&.Mui-selected': { bgcolor: 'grey.50', color: 'text.primary' },
-                        '& .MuiAvatar-root': avatarSX,
-                        '& .MuiListItemSecondaryAction-root': { ...actionSX, position: 'relative' }
-                      }
-                    }}
-                  >
-                    <ListItem
-                      component={ListItemButton}
-                      divider
-                      selected={read > 0}
-                      secondaryAction={
-                        <Typography variant="caption" noWrap>
-                          3:00 AM
-                        </Typography>
-                      }
-                    >
-                      <ListItemAvatar>
-                        <Avatar sx={{ color: 'success.main', bgcolor: 'success.lighter' }}>
-                          <GiftOutlined />
-                        </Avatar>
-                      </ListItemAvatar>
-                      <ListItemText
-                        primary={
-                          <Typography variant="h6">
-                            It&apos;s{' '}
-                            <Typography component="span" variant="subtitle1">
-                              Cristina danny&apos;s
-                            </Typography>{' '}
-                            birthday today.
-                          </Typography>
-                        }
-                        secondary="2 min ago"
-                      />
-                    </ListItem>
-                    <ListItem
-                      component={ListItemButton}
-                      divider
-                      secondaryAction={
-                        <Typography variant="caption" noWrap>
-                          6:00 AM
-                        </Typography>
-                      }
-                    >
-                      <ListItemAvatar>
-                        <Avatar sx={{ color: 'primary.main', bgcolor: 'primary.lighter' }}>
-                          <MessageOutlined />
-                        </Avatar>
-                      </ListItemAvatar>
-                      <ListItemText
-                        primary={
-                          <Typography variant="h6">
-                            <Typography component="span" variant="subtitle1">
-                              Aida Burg
-                            </Typography>{' '}
-                            commented your post.
-                          </Typography>
-                        }
-                        secondary="5 August"
-                      />
-                    </ListItem>
-                    <ListItem
-                      component={ListItemButton}
-                      divider
-                      selected={read > 0}
-                      secondaryAction={
-                        <Typography variant="caption" noWrap>
-                          2:45 PM
-                        </Typography>
-                      }
-                    >
-                      <ListItemAvatar>
-                        <Avatar sx={{ color: 'error.main', bgcolor: 'error.lighter' }}>
-                          <SettingOutlined />
-                        </Avatar>
-                      </ListItemAvatar>
-                      <ListItemText
-                        primary={
-                          <Typography variant="h6">
-                            Your Profile is Complete &nbsp;
-                            <Typography component="span" variant="subtitle1">
-                              60%
-                            </Typography>{' '}
-                          </Typography>
-                        }
-                        secondary="7 hours ago"
-                      />
-                    </ListItem>
-                    <ListItem
-                      component={ListItemButton}
-                      divider
-                      secondaryAction={
-                        <Typography variant="caption" noWrap>
-                          9:10 PM
-                        </Typography>
-                      }
-                    >
-                      <ListItemAvatar>
-                        <Avatar sx={{ color: 'primary.main', bgcolor: 'primary.lighter' }}>C</Avatar>
-                      </ListItemAvatar>
-                      <ListItemText
-                        primary={
-                          <Typography variant="h6">
-                            <Typography component="span" variant="subtitle1">
-                              Cristina Danny
-                            </Typography>{' '}
-                            invited to join{' '}
-                            <Typography component="span" variant="subtitle1">
-                              Meeting.
-                            </Typography>
-                          </Typography>
-                        }
-                        secondary="Daily scrum meeting time"
-                      />
-                    </ListItem>
-                    <ListItemButton sx={{ textAlign: 'center', py: `${12}px !important` }}>
-                      <ListItemText
-                        primary={
-                          <Typography variant="h6" color="primary">
-                            View All
-                          </Typography>
-                        }
-                      />
-                    </ListItemButton>
-                  </List>
+                  {loading && (
+                    <Box sx={{ p: 3, textAlign: 'center' }}>
+                      <CircularProgress size={24} />
+                    </Box>
+                  )}
+                  {error && (
+                    <Alert severity="error" sx={{ m: 1 }} onClose={() => setError('')}>
+                      {error}
+                    </Alert>
+                  )}
+                  {unavailable && (
+                    <Typography sx={{ p: 2 }} color="text.secondary">
+                      Tu perfil no tiene notificaciones de Casino.
+                    </Typography>
+                  )}
+                  {!loading && !unavailable && !items.length && !error && (
+                    <Typography sx={{ p: 2 }} color="text.secondary">
+                      Sin notificaciones por ahora.
+                    </Typography>
+                  )}
+                  {!!items.length && !unavailable && (
+                    <List component="nav" aria-label="Notificaciones de Casino" sx={{ p: 0, maxHeight: 440, overflowY: 'auto' }}>
+                      {items.map((item) => (
+                        <ListItemButton
+                          key={item.id}
+                          divider
+                          selected={!item.read}
+                          disabled={marking && !item.read}
+                          onClick={() => !item.read && markRead(item.id)}
+                        >
+                          <ListItemText
+                            primary={<Typography variant="subtitle2">{item.title}</Typography>}
+                            secondary={`Pedido N° ${item.number} · ${formatDate(item.createdAt)}${item.read ? '' : ' · Marcar como leída'}`}
+                          />
+                        </ListItemButton>
+                      ))}
+                    </List>
+                  )}
                 </MainCard>
               </ClickAwayListener>
             </Paper>

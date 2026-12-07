@@ -24,6 +24,7 @@ const labels = {
   requesters: 'Solicitantes',
   products: 'Productos',
   casinos: 'Casinos',
+  casinoUsers: 'Usuarios de casino',
   destinations: 'Destinos',
   motives: 'Motivos'
 };
@@ -87,7 +88,7 @@ export default function CasinoLoadPage() {
     <OperationalListShell>
       <OperationalListHero
         title="Centro de cargas Casino"
-        subtitle="Validación y carga transaccional de solicitantes y maestros desde XLSX"
+        subtitle="Validación y carga transaccional de solicitantes, usuarios de casino y maestros desde XLSX"
       />
       <Stack spacing={2}>
         <Card variant="outlined">
@@ -118,6 +119,10 @@ export default function CasinoLoadPage() {
               </Button>
               <Typography variant="body2" color="text.secondary">
                 Los códigos de la planilla se conservan como códigos externos. Los IDs internos los genera el sistema.
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                En la hoja Casinos, repita el código del casino en una fila por usuario. Cada usuario recibe el rol CASINO_ADM y, si es
+                nuevo, una clave inicial con los últimos cuatro dígitos de su RUT.
               </Typography>
               <Stack direction="row" spacing={1}>
                 <Button variant="contained" disabled={!file || busy} onClick={validate}>

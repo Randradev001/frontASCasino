@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Alert from '@mui/material/Alert';
+import Autocomplete from '@mui/material/Autocomplete';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
@@ -35,7 +36,9 @@ import {
   createCasinoMaster,
   deleteCasinoMaster,
   getCasinoMasterOptions,
+  getCasinoUsers,
   listCasinoMaster,
+  setCasinoUsers,
   updateCasinoMaster,
   casinoProductImageUrl
 } from 'api/casinoMaestrosApi';
@@ -44,7 +47,7 @@ const money = new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP
 const number = new Intl.NumberFormat('es-CL');
 
 const CONFIG = {
-  casinos: { title: 'Casinos', subtitle: 'Responsables y datos de contacto de cada casino', singular: 'casino', filters: [] },
+  casinos: { title: 'Casinos', subtitle: 'Usuarios administradores y datos de contacto', singular: 'casino', filters: [] },
   destinos: { title: 'Destinos de pedidos', subtitle: 'Lugares habilitados para la entrega', singular: 'destino', filters: [] },
   motivos: { title: 'Motivos de pedidos', subtitle: 'Clasificación operacional de las solicitudes', singular: 'motivo', filters: [] },
   'tipos-producto': {
@@ -131,6 +134,7 @@ export default function CasinoMasterPage({ catalog }) {
   const [pagination, setPagination] = useState({ page: 0, pageSize: 25 });
   const [form, setForm] = useState({ open: false, row: null, values: initialForm(catalog) });
   const [deleteRow, setDeleteRow] = useState(null);
+  const [usersDialog, setUsersDialog] = useState({ row: null, logins: [], loaded: false });
   const [summaryKey, setSummaryKey] = useState(null);
   const [notice, setNotice] = useState({ open: false, message: '', severity: 'success' });
 
@@ -148,6 +152,7 @@ export default function CasinoMasterPage({ catalog }) {
     setFilters({ access: '', casinoId: '', categoryId: '' });
     setPagination({ page: 0, pageSize: 25 });
     setForm({ open: false, row: null, values: initialForm(catalog) });
+    setUsersDialog({ row: null, logins: [], loaded: false });
   }, [catalog]);
 
   const params = useMemo(() => ({ q, page: pagination.page + 1, pageSize: pagination.pageSize, ...filters }), [q, pagination, filters]);
@@ -157,6 +162,20 @@ export default function CasinoMasterPage({ catalog }) {
     queryFn: () => listCasinoMaster(catalog, { q, page: 1, pageSize: 1000, ...filters })
   });
   const optionsQuery = useQuery({ queryKey: ['casino-master-options'], queryFn: getCasinoMasterOptions, enabled: catalog === 'productos' });
+  const usersQuery = useQuery({
+    queryKey: ['casino-users', usersDialog.row?.id],
+    queryFn: () => getCasinoUsers(usersDialog.row.id),
+    enabled: catalog === 'casinos' && Boolean(usersDialog.row)
+  });
+  useEffect(() => {
+    if (usersDialog.row && !usersDialog.loaded && usersQuery.data?.casinoId === usersDialog.row.id) {
+      setUsersDialog((current) => ({
+        ...current,
+        logins: usersQuery.data.users.filter((user) => user.assignedCasinoId === current.row?.id).map((user) => user.login),
+        loaded: true
+      }));
+    }
+  }, [usersQuery.data, usersDialog.row, usersDialog.loaded]);
   const rows = listQuery.data?.data || [];
   const exportRows = exportQuery.data?.data || [];
 
@@ -181,6 +200,16 @@ export default function CasinoMasterPage({ catalog }) {
       invalidate();
       setDeleteRow(null);
       notify(`El ${config.singular} fue eliminado.`);
+    },
+    onError: (error) => notify(errorMessage(error), 'error')
+  });
+  const usersMutation = useMutation({
+    mutationFn: () => setCasinoUsers(usersDialog.row.id, usersDialog.logins),
+    onSuccess: () => {
+      invalidate();
+      queryClient.invalidateQueries({ queryKey: ['casino-users'] });
+      setUsersDialog({ row: null, logins: [], loaded: false });
+      notify('Los usuarios del casino quedaron actualizados.');
     },
     onError: (error) => notify(errorMessage(error), 'error')
   });
@@ -229,7 +258,7 @@ export default function CasinoMasterPage({ catalog }) {
     const actions = {
       field: 'actions',
       headerName: 'Acciones',
-      width: 105,
+      width: catalog === 'casinos' ? 185 : 105,
       sortable: false,
       filterable: false,
       renderCell: ({ row }) => (
@@ -239,6 +268,11 @@ export default function CasinoMasterPage({ catalog }) {
               <EditOutlined />
             </IconButton>
           </Tooltip>
+          {catalog === 'casinos' && (
+            <Button size="small" onClick={() => setUsersDialog({ row, logins: [], loaded: false })}>
+              Usuarios
+            </Button>
+          )}
           <Tooltip title="Eliminar">
             <IconButton size="small" color="error" onClick={() => setDeleteRow(row)}>
               <DeleteOutlined />
@@ -257,8 +291,9 @@ export default function CasinoMasterPage({ catalog }) {
     if (catalog === 'casinos')
       return [
         ...base,
-        { field: 'rut', headerName: 'RUT responsable', width: 150, valueFormatter: (value, row) => `${number.format(value)}-${row.dv}` },
+        { field: 'rut', headerName: 'RUT de referencia', width: 160, valueFormatter: (value, row) => `${number.format(value)}-${row.dv}` },
         { field: 'email', headerName: 'Correo', minWidth: 220, flex: 1 },
+        { field: 'userCount', headerName: 'Usuarios', width: 105 },
         { field: 'usageCount', headerName: 'Referencias', width: 115 }
       ];
     if (catalog === 'tipos-producto')
@@ -464,7 +499,7 @@ export default function CasinoMasterPage({ catalog }) {
             {catalog === 'casinos' && (
               <>
                 <TextField
-                  label="RUT responsable"
+                  label="RUT de referencia"
                   type="number"
                   value={form.values.rut}
                   onChange={(event) => setValue('rut', event.target.value)}
@@ -594,6 +629,45 @@ export default function CasinoMasterPage({ catalog }) {
           <Button onClick={() => setForm({ open: false, row: null, values: initialForm(catalog) })}>Cancelar</Button>
           <Button variant="contained" disabled={saveMutation.isPending} onClick={() => saveMutation.mutate()}>
             Guardar
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog
+        open={Boolean(usersDialog.row)}
+        onClose={() => !usersMutation.isPending && setUsersDialog({ row: null, logins: [], loaded: false })}
+        fullWidth
+        maxWidth="sm"
+      >
+        <DialogTitle>Usuarios de {usersDialog.row?.name}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <Typography variant="body2" color="text.secondary">
+              Selecciona los usuarios activos con rol CASINO_ADM de esta empresa. Cada usuario puede administrar un casino.
+            </Typography>
+            {usersQuery.isError && <Alert severity="error">{errorMessage(usersQuery.error)}</Alert>}
+            <Autocomplete
+              multiple
+              options={usersQuery.data?.users || []}
+              value={(usersQuery.data?.users || []).filter((user) => usersDialog.logins.includes(user.login))}
+              getOptionLabel={(user) =>
+                `${user.name || user.login} (${user.login})${user.assignedCasinoId && user.assignedCasinoId !== usersDialog.row?.id ? ` · Casino ${user.assignedCasinoId}` : ''}`
+              }
+              getOptionDisabled={(user) => user.assignedCasinoId !== null && user.assignedCasinoId !== usersDialog.row?.id}
+              isOptionEqualToValue={(option, value) => option.login === value.login}
+              onChange={(_, selected) => setUsersDialog((current) => ({ ...current, logins: selected.map((user) => user.login) }))}
+              renderInput={(params) => <TextField {...params} label="Administradores del casino" placeholder="Buscar usuario" />}
+              loading={usersQuery.isLoading}
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setUsersDialog({ row: null, logins: [], loaded: false })}>Cancelar</Button>
+          <Button
+            variant="contained"
+            disabled={!usersDialog.loaded || usersQuery.isError || usersMutation.isPending}
+            onClick={() => usersMutation.mutate()}
+          >
+            Guardar usuarios
           </Button>
         </DialogActions>
       </Dialog>
