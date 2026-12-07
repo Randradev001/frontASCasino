@@ -8,6 +8,8 @@ import CheckCircleOutlined from '@ant-design/icons/CheckCircleOutlined';
 import CloseOutlined from '@ant-design/icons/CloseOutlined';
 import DownloadOutlined from '@ant-design/icons/DownloadOutlined';
 import EyeOutlined from '@ant-design/icons/EyeOutlined';
+import FileExcelOutlined from '@ant-design/icons/FileExcelOutlined';
+import FilePdfOutlined from '@ant-design/icons/FilePdfOutlined';
 import HistoryOutlined from '@ant-design/icons/HistoryOutlined';
 import ReloadOutlined from '@ant-design/icons/ReloadOutlined';
 import SearchOutlined from '@ant-design/icons/SearchOutlined';
@@ -41,6 +43,7 @@ import {
   approveCasinoRequest,
   deliverCasinoRequest,
   downloadCasinoRequestPdf,
+  downloadCasinoRequestsPdf,
   getCasinoRequestDetail,
   getCasinoRequests,
   getRequesterCasinoHistory,
@@ -48,6 +51,7 @@ import {
   rejectCasinoRequest,
   setCasinoPaymentControl
 } from 'api/casinoSolicitudesApi';
+import { exportRowsToExcel } from 'utils/listExport';
 
 const BLUE = '#00549F';
 const ORANGE = '#FF740C';
@@ -69,6 +73,30 @@ const evaluationLabel = (value) => ({ 0: 'Sin evaluación', 1: 'Malo', 2: 'Regul
 const paymentLabel = (value) => ({ 0: 'Pendiente de evaluación', 1: 'Pago liberado', 2: 'Pago bloqueado' })[value] || 'Sin control';
 const inputDate = (value) => (value ? new Date(value).toISOString().slice(0, 10) : '');
 const inputTime = (value) => (value ? new Date(value).toISOString().slice(11, 16) : '');
+const excelText = (value) => {
+  const text = String(value ?? '');
+  return /^\s*[=+\-@]/.test(text) ? `'${text}` : text;
+};
+const exportColumns = [
+  { field: 'number', headerName: 'Pedido' },
+  { field: 'createdAt', headerName: 'Creado', exportValue: (row) => formatDate(row.createdAt, true) },
+  { field: 'deliveryTime', headerName: 'Entrega', exportValue: (row) => formatDate(row.deliveryTime, true) },
+  { field: 'statusLabel', headerName: 'Estado' },
+  { field: 'requesterRut', headerName: 'RUT solicitante' },
+  { field: 'requesterName', headerName: 'Solicitante', exportValue: (row) => excelText(row.requesterName || row.requestedBy) },
+  { field: 'destination', headerName: 'Destino', exportValue: (row) => excelText(row.destination) },
+  { field: 'motive', headerName: 'Motivo', exportValue: (row) => excelText(row.motive) },
+  { field: 'description', headerName: 'Indicaciones', exportValue: (row) => excelText(row.description) },
+  { field: 'productId', headerName: 'Código producto' },
+  { field: 'productName', headerName: 'Producto', exportValue: (row) => excelText(row.productName) },
+  { field: 'typeName', headerName: 'Tipo', exportValue: (row) => excelText(row.typeName) },
+  { field: 'division', headerName: 'División', exportValue: (row) => excelText(row.division) },
+  { field: 'subdivision', headerName: 'Subdivisión', exportValue: (row) => excelText(row.subdivision) },
+  { field: 'costCenter', headerName: 'Centro de costo', exportValue: (row) => excelText(row.costCenter) },
+  { field: 'lineQuantity', headerName: 'Cantidad' },
+  { field: 'linePrice', headerName: 'Precio unitario CLP' },
+  { field: 'lineAmount', headerName: 'Total línea CLP' }
+];
 const timingAt = (scheduledAt, actualAt) => {
   const difference = Math.floor((new Date(actualAt).getTime() - new Date(scheduledAt).getTime()) / 60000);
   if (difference < 0) return { code: 'ANTICIPADO', label: 'Anticipado', minutes: Math.abs(difference), color: 'info' };
@@ -232,6 +260,8 @@ export default function CasinoRequestsPage() {
   const [dialogLoading, setDialogLoading] = useState(false);
   const [dialogError, setDialogError] = useState('');
   const [pdfDownloading, setPdfDownloading] = useState(false);
+  const [exporting, setExporting] = useState('');
+  const [exportError, setExportError] = useState('');
   const [decision, setDecision] = useState(null);
   const [deliveryOrder, setDeliveryOrder] = useState(null);
   const [currentMoment, setCurrentMoment] = useState(new Date());
@@ -254,6 +284,58 @@ export default function CasinoRequestsPage() {
       setLoading(false);
     }
   }, [status, appliedSearch, page]);
+
+  const exportRequests = async (format) => {
+    if (exporting || !data?.summary.total) return;
+    setExporting(format);
+    setExportError('');
+    const params = { status, search: appliedSearch };
+    try {
+      if (format === 'pdf') {
+        const blob = await downloadCasinoRequestsPdf(params);
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'solicitudes_casino_cocina.pdf';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } else {
+        const result = await getCasinoRequests({ ...params, export: 1 });
+        const rows = result.orders.flatMap((order) =>
+          order.lines.map((line) => ({
+            ...order,
+            productId: line.productId,
+            productName: line.productName,
+            typeName: line.typeName,
+            division: line.location.division,
+            subdivision: line.location.subdivision,
+            costCenter: line.location.costCenter,
+            lineQuantity: line.quantity,
+            linePrice: line.price,
+            lineAmount: line.amount
+          }))
+        );
+        if (!rows.length) throw new Error('No hay solicitudes para exportar con estos filtros.');
+        exportRowsToExcel({
+          title: 'Solicitudes Casino',
+          fileName: 'solicitudes_casino',
+          rows,
+          columns: exportColumns,
+          filters: [
+            `Casino: ${result.casino.name}`,
+            `Estado: ${status === 'active' ? 'Acciones pendientes' : status === 'all' ? 'Todos' : result.statuses.find((item) => String(item.id) === status)?.name || status}`,
+            `Búsqueda: ${appliedSearch || 'Todas'}`
+          ]
+        });
+      }
+    } catch (requestError) {
+      setExportError(requestError.response?.data?.message || requestError.message || 'No fue posible exportar las solicitudes.');
+    } finally {
+      setExporting('');
+    }
+  };
 
   useEffect(() => {
     loadRequests();
@@ -557,6 +639,11 @@ export default function CasinoRequestsPage() {
           {error}
         </Alert>
       )}
+      {exportError && (
+        <Alert severity="error" onClose={() => setExportError('')}>
+          {exportError}
+        </Alert>
+      )}
       {loading && !data && (
         <Box sx={{ py: 8, display: 'grid', placeItems: 'center' }}>
           <CircularProgress sx={{ color: BLUE }} />
@@ -564,6 +651,26 @@ export default function CasinoRequestsPage() {
       )}
       {data && (
         <Paper elevation={0} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 3, overflow: 'hidden' }}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="flex-end" sx={{ p: 1.5 }}>
+            <Button
+              variant="outlined"
+              color="success"
+              startIcon={<FileExcelOutlined />}
+              disabled={loading || Boolean(exporting) || !data.summary.total}
+              onClick={() => exportRequests('excel')}
+            >
+              {exporting === 'excel' ? 'Exportando…' : 'Excel'}
+            </Button>
+            <Button
+              variant="outlined"
+              color="secondary"
+              startIcon={<FilePdfOutlined />}
+              disabled={loading || Boolean(exporting) || !data.summary.total}
+              onClick={() => exportRequests('pdf')}
+            >
+              {exporting === 'pdf' ? 'Generando…' : 'PDF cocina'}
+            </Button>
+          </Stack>
           <TableContainer>
             <Table size="small">
               <TableHead>
@@ -641,7 +748,10 @@ export default function CasinoRequestsPage() {
                             size="small"
                             color={order.alertStatus === 2 ? 'success' : 'warning'}
                             startIcon={<BellFilled />}
-                            onClick={() => { setAlertError(''); setAlertOrder(order); }}
+                            onClick={() => {
+                              setAlertError('');
+                              setAlertOrder(order);
+                            }}
                           >
                             {order.alertStatus === 2 ? 'Vista' : 'Alerta'}
                           </Button>
@@ -737,21 +847,31 @@ export default function CasinoRequestsPage() {
       </Dialog>
 
       <Dialog open={Boolean(alertOrder)} onClose={() => !alertSaving && setAlertOrder(null)} fullWidth maxWidth="sm">
-        <DialogTitle>{alertOrder?.alertStatus === 2 ? 'Alerta vista' : 'Alerta'} del pedido #{alertOrder?.number}</DialogTitle>
+        <DialogTitle>
+          {alertOrder?.alertStatus === 2 ? 'Alerta vista' : 'Alerta'} del pedido #{alertOrder?.number}
+        </DialogTitle>
         <DialogContent dividers>
           <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
             Glosa de la alerta
           </Typography>
-          <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{alertOrder?.alertComment || 'Sin glosa registrada.'}</Typography>
+          <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            {alertOrder?.alertComment || 'Sin glosa registrada.'}
+          </Typography>
           {alertOrder?.alertStatus === 2 && alertOrder.alertSeenAt && (
             <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
               Vista el {formatDate(alertOrder.alertSeenAt, true)}
             </Typography>
           )}
-          {alertError && <Alert severity="error" sx={{ mt: 2 }}>{alertError}</Alert>}
+          {alertError && (
+            <Alert severity="error" sx={{ mt: 2 }}>
+              {alertError}
+            </Alert>
+          )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setAlertOrder(null)} disabled={alertSaving}>Cerrar</Button>
+          <Button onClick={() => setAlertOrder(null)} disabled={alertSaving}>
+            Cerrar
+          </Button>
           {alertOrder?.alertStatus === 1 && (
             <Button variant="contained" onClick={submitMarkAlertSeen} disabled={alertSaving}>
               {alertSaving ? 'Guardando…' : 'Marcar como visto'}

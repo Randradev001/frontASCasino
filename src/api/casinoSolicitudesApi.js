@@ -8,6 +8,8 @@ const cleanParams = (params = {}) =>
 const basePath = '/backendDocker/casino/solicitudes';
 
 export const getCasinoRequests = async (params = {}) => (await api.get(basePath, { params: cleanParams(params) })).data;
+export const downloadCasinoRequestsPdf = async (params = {}) =>
+  (await api.get(`${basePath}/exportar/pdf`, { params: cleanParams(params), responseType: 'blob' })).data;
 export const getCasinoRequestDetail = async (number) => (await api.get(`${basePath}/${encodeURIComponent(number)}`)).data;
 export const downloadCasinoRequestPdf = async (number) =>
   (await api.get(`${basePath}/${encodeURIComponent(number)}/pdf`, { responseType: 'blob' })).data;

@@ -7,6 +7,7 @@ import BellOutlined from '@ant-design/icons/BellOutlined';
 import CheckCircleOutlined from '@ant-design/icons/CheckCircleOutlined';
 import EditOutlined from '@ant-design/icons/EditOutlined';
 import EyeOutlined from '@ant-design/icons/EyeOutlined';
+import FileExcelOutlined from '@ant-design/icons/FileExcelOutlined';
 import FilterOutlined from '@ant-design/icons/FilterOutlined';
 import PlusOutlined from '@ant-design/icons/PlusOutlined';
 import ReloadOutlined from '@ant-design/icons/ReloadOutlined';
@@ -42,6 +43,7 @@ import { PieChart } from '@mui/x-charts/PieChart';
 import { createCasinoOrderAlert, evaluateCasinoOrder, getOrderHistoryDetail, getOrdersHistory, receiveCasinoOrder } from 'api/casinoBiApi';
 import { useAuth } from 'contexts/AuthContext';
 import { hasProgram } from 'routes/PermissionRoute';
+import { exportRowsToExcel } from 'utils/listExport';
 
 const BLUE = '#00549F';
 const ORANGE = '#FF740C';
@@ -75,6 +77,39 @@ const statusColor = (status) => ({ 0: 'default', 1: 'info', 2: 'warning', 3: 'su
 const evaluationLabel = (value) => ({ 0: 'Sin evaluación', 1: 'Malo', 2: 'Regular', 3: 'Bueno' })[value] || 'Sin evaluación';
 const paymentLabel = (value) => ({ 0: 'Pendiente de evaluación', 1: 'Pago liberado', 2: 'Pago bloqueado' })[value] || 'Sin control';
 const ALERT_COMMENT_LIMIT = 100;
+const excelText = (value) => {
+  const text = String(value ?? '');
+  return /^\s*[=+\-@]/.test(text) ? `'${text}` : text;
+};
+const excelColumns = [
+  { field: 'number', headerName: 'Pedido' },
+  { field: 'createdAt', headerName: 'Creado', exportValue: (row) => formatDate(row.createdAt, true) },
+  { field: 'deliveryTime', headerName: 'Entrega', exportValue: (row) => formatDate(row.deliveryTime, true) },
+  { field: 'requesterRut', headerName: 'RUT solicitante' },
+  { field: 'requesterName', headerName: 'Solicitante', exportValue: (row) => excelText(row.requesterName || row.requestedBy) },
+  { field: 'casino', headerName: 'Casino', exportValue: (row) => excelText(row.casino) },
+  { field: 'destination', headerName: 'Destino', exportValue: (row) => excelText(row.destination) },
+  { field: 'motive', headerName: 'Motivo', exportValue: (row) => excelText(row.motive) },
+  { field: 'statusLabel', headerName: 'Estado' },
+  { field: 'products', headerName: 'Productos' },
+  { field: 'quantity', headerName: 'Unidades' },
+  { field: 'amount', headerName: 'Monto CLP' },
+  { field: 'alert', headerName: 'Alerta', exportValue: (row) => (row.alert ? 'Sí' : 'No') },
+  { field: 'alertComment', headerName: 'Glosa alerta', exportValue: (row) => excelText(row.alertComment) }
+];
+const catalogName = (catalog, value) =>
+  value === 'all' ? 'Todos' : catalog?.find((item) => Number(item.id) === Number(value))?.name || String(value);
+const exportFilterLabels = (filters, catalogs) => [
+  `Búsqueda: ${filters.search || 'Todas'}`,
+  `Desde: ${filters.from || 'Sin límite'}`,
+  `Hasta: ${filters.to || 'Sin límite'}`,
+  `Estado: ${catalogName(catalogs.statuses, filters.status)}`,
+  `Casino: ${catalogName(catalogs.casinos, filters.casinoId)}`,
+  `Destino: ${catalogName(catalogs.destinations, filters.destinationId)}`,
+  `Motivo: ${catalogName(catalogs.motives, filters.motiveId)}`,
+  `Tipo: ${catalogName(catalogs.categories, filters.categoryId)}`,
+  `Producto: ${catalogName(catalogs.products, filters.productId)}`
+];
 
 export default function OrderHistoryPage() {
   const navigate = useNavigate();
@@ -88,6 +123,8 @@ export default function OrderHistoryPage() {
   const [history, setHistory] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
   const [detailNumber, setDetailNumber] = useState(null);
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -118,6 +155,30 @@ export default function OrderHistoryPage() {
   useEffect(() => {
     loadHistory();
   }, [loadHistory]);
+
+  const exportHistory = async () => {
+    if (exporting) return;
+    setExporting(true);
+    setExportError('');
+    try {
+      const result = await getOrdersHistory({ ...filters, export: 1 });
+      if (!result.orders.length) {
+        setExportError('No hay pedidos para exportar con estos filtros.');
+        return;
+      }
+      exportRowsToExcel({
+        title: 'Historial de pedidos Casino',
+        fileName: 'historial_pedidos_casino',
+        rows: result.orders,
+        columns: excelColumns,
+        filters: exportFilterLabels(filters, result.catalogs)
+      });
+    } catch (requestError) {
+      setExportError(requestError.response?.data?.message || 'No fue posible exportar el historial.');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const openDetail = useCallback(async (number) => {
     setDetailNumber(number);
@@ -215,10 +276,14 @@ export default function OrderHistoryPage() {
     setReceiveError('');
     try {
       const received = await receiveCasinoOrder(receiveOrder.number);
-      setHistory((current) => current ? {
-        ...current,
-        orders: current.orders.map((order) => order.number === received.number ? { ...order, ...received } : order)
-      } : current);
+      setHistory((current) =>
+        current
+          ? {
+              ...current,
+              orders: current.orders.map((order) => (order.number === received.number ? { ...order, ...received } : order))
+            }
+          : current
+      );
       setReceiveOrder(null);
       await loadHistory();
     } catch (requestError) {
@@ -458,6 +523,11 @@ export default function OrderHistoryPage() {
           {error}
         </Alert>
       )}
+      {exportError && (
+        <Alert severity="error" onClose={() => setExportError('')}>
+          {exportError}
+        </Alert>
+      )}
       {loading && !history && (
         <Box sx={{ py: 8, display: 'grid', placeItems: 'center' }}>
           <CircularProgress sx={{ color: BLUE }} />
@@ -483,6 +553,19 @@ export default function OrderHistoryPage() {
                     </Typography>
                   </Box>
                   <Stack direction="row" alignItems="center" spacing={1}>
+                    <Tooltip title="Exportar todos los pedidos que cumplen los filtros">
+                      <span>
+                        <Button
+                          variant="outlined"
+                          color="success"
+                          startIcon={<FileExcelOutlined />}
+                          disabled={loading || exporting || !history.pagination.total}
+                          onClick={exportHistory}
+                        >
+                          {exporting ? 'Exportando…' : 'Excel'}
+                        </Button>
+                      </span>
+                    </Tooltip>
                     <Typography variant="caption">Filas</Typography>
                     <TextField
                       select
@@ -543,7 +626,9 @@ export default function OrderHistoryPage() {
                             <Chip size="small" variant="outlined" color={statusColor(order.status)} label={order.statusLabel} />
                           </TableCell>
                           <TableCell align="center">
-                            <Tooltip title={order.alertStatus === 2 ? 'Alerta vista' : order.alert ? 'Ver glosa de la alerta' : 'Registrar alerta'}>
+                            <Tooltip
+                              title={order.alertStatus === 2 ? 'Alerta vista' : order.alert ? 'Ver glosa de la alerta' : 'Registrar alerta'}
+                            >
                               <IconButton
                                 size="small"
                                 color={order.alertStatus === 2 ? 'success' : order.alert ? 'warning' : 'default'}
@@ -592,7 +677,10 @@ export default function OrderHistoryPage() {
                                   size="small"
                                   color="success"
                                   aria-label={`Marcar pedido ${order.number} como recibido`}
-                                  onClick={() => { setReceiveError(''); setReceiveOrder(order); }}
+                                  onClick={() => {
+                                    setReceiveError('');
+                                    setReceiveOrder(order);
+                                  }}
                                 >
                                   <CheckCircleOutlined />
                                 </IconButton>
@@ -796,10 +884,7 @@ export default function OrderHistoryPage() {
         </DialogContent>
         <DialogActions>
           {detail?.status === 0 && canEditDraft && (
-            <Button
-              startIcon={<EditOutlined />}
-              onClick={() => navigate(`/casino/pedidos/nuevo?borrador=${detail.number}`)}
-            >
+            <Button startIcon={<EditOutlined />} onClick={() => navigate(`/casino/pedidos/nuevo?borrador=${detail.number}`)}>
               Modificar pedido
             </Button>
           )}
@@ -810,17 +895,26 @@ export default function OrderHistoryPage() {
         <DialogTitle>Marcar pedido #{receiveOrder?.number} como recibido</DialogTitle>
         <DialogContent dividers>
           <Typography>Confirma la recepción de este pedido entregado.</Typography>
-          {receiveError && <Alert severity="error" sx={{ mt: 2 }}>{receiveError}</Alert>}
+          {receiveError && (
+            <Alert severity="error" sx={{ mt: 2 }}>
+              {receiveError}
+            </Alert>
+          )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setReceiveOrder(null)} disabled={receiveSaving}>Cancelar</Button>
+          <Button onClick={() => setReceiveOrder(null)} disabled={receiveSaving}>
+            Cancelar
+          </Button>
           <Button variant="contained" color="success" onClick={submitReceive} disabled={receiveSaving}>
             {receiveSaving ? 'Guardando…' : 'Confirmar recepción'}
           </Button>
         </DialogActions>
       </Dialog>
       <Dialog open={Boolean(alertOrder)} onClose={() => !alertSaving && setAlertOrder(null)} fullWidth maxWidth="sm">
-        <DialogTitle>{alertOrder?.alertStatus === 2 ? 'Alerta vista' : alertOrder?.alert ? 'Alerta activa' : 'Registrar alerta'} · Pedido #{alertOrder?.number}</DialogTitle>
+        <DialogTitle>
+          {alertOrder?.alertStatus === 2 ? 'Alerta vista' : alertOrder?.alert ? 'Alerta activa' : 'Registrar alerta'} · Pedido #
+          {alertOrder?.number}
+        </DialogTitle>
         <DialogContent dividers>
           <Stack spacing={2}>
             {alertOrder?.alertStatus === 2 ? (

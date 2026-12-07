@@ -38,6 +38,11 @@ import TextField from '@mui/material/TextField';
 import ChileDatePicker from 'components/ChileDatePicker';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
+import { DateCalendar } from '@mui/x-date-pickers/DateCalendar';
+import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
+import { AdapterMoment } from '@mui/x-date-pickers/AdapterMoment';
+import { esES } from '@mui/x-date-pickers/locales';
+import moment from 'moment';
 
 import beveragesImage from 'assets/images/products/beverages.webp';
 import cafeteriaImage from 'assets/images/products/cafeteria.webp';
@@ -61,6 +66,7 @@ const ORANGE = '#FF740C';
 const money = new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 });
 const integer = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 0 });
 const MAX_PDF_BYTES = 3 * 1024 * 1024;
+const calendarLocale = esES.components.MuiLocalizationProvider.defaultProps.localeText;
 
 const tomorrow = () => {
   const date = new Date();
@@ -253,8 +259,17 @@ export default function NewOrderPage() {
   const [notice, setNotice] = useState('');
   const [pdfFile, setPdfFile] = useState(null);
   const [existingPdfName, setExistingPdfName] = useState(null);
+  const [additionalDates, setAdditionalDates] = useState([]);
+  const [calendarDate, setCalendarDate] = useState(tomorrow());
+  const [programmingOpen, setProgrammingOpen] = useState(false);
+  const [relatedDrafts, setRelatedDrafts] = useState(0);
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const [pendingSend, setPendingSend] = useState(false);
 
   useEffect(() => {
+    setAdditionalDates([]);
+    setRelatedDrafts(0);
+    setCalendarDate(tomorrow());
     getOrderContext()
       .then(async (response) => {
         const initialCasino =
@@ -283,6 +298,8 @@ export default function NewOrderPage() {
           });
           setQuantities(Object.fromEntries(draft.lines.map((line) => [line.productCode, line.quantity])));
           setExistingPdfName(draft.pdfName);
+          setRelatedDrafts(draft.requester?.programmedDrafts || 0);
+          setCalendarDate(draft.deliveryDate);
           setNotice(`Retomando borrador #${draft.number}`);
         }
         if (!response.requester && response.canManageOthers) setRequesterDialog(true);
@@ -396,7 +413,25 @@ export default function NewOrderPage() {
     setConfirmSendOpen(true);
   };
 
-  const create = async (sendAfterCreate) => {
+  const requestSave = () => {
+    const validation = validate();
+    if (validation) {
+      setError(validation);
+      return;
+    }
+    setError('');
+    if (draftNumber && relatedDrafts) {
+      setPendingSend(false);
+      setScopeOpen(true);
+    } else create(false, false);
+  };
+
+  const toggleAdditionalDate = (date) => {
+    if (date === form.deliveryDate) return;
+    setAdditionalDates((current) => (current.includes(date) ? current.filter((item) => item !== date) : [...current, date].sort()));
+  };
+
+  const create = async (sendAfterCreate, replicateChanges) => {
     const validation = validate();
     if (validation) {
       setError(validation);
@@ -404,7 +439,6 @@ export default function NewOrderPage() {
     }
     setSubmitting(true);
     setError('');
-    let draft;
     try {
       const payload = {
         requesterRut: Number(form.requesterRut),
@@ -412,17 +446,18 @@ export default function NewOrderPage() {
         destinationId: Number(form.destinationId),
         motiveId: Number(form.motiveId),
         deliveryDate: form.deliveryDate,
+        additionalDates,
+        replicateChanges,
+        sendAfterSave: sendAfterCreate,
         deliveryTime: form.deliveryTime,
         description: form.description,
         lines: cart.map((product) => ({ productCode: product.id, quantity: product.quantity }))
       };
-      draft = draftNumber ? await updateOrderDraft(draftNumber, payload, pdfFile) : await createOrderDraft(payload, pdfFile);
-      const result = sendAfterCreate ? await sendOrder(draft.number) : draft;
-      if (sendAfterCreate) navigate(`/casino/pedidos/historial?pedido=${encodeURIComponent(result.number)}`);
+      const result = draftNumber ? await updateOrderDraft(draftNumber, payload, pdfFile) : await createOrderDraft(payload, pdfFile);
+      if (sendAfterCreate && result.orders?.length === 1) navigate(`/casino/pedidos/historial?pedido=${encodeURIComponent(result.number)}`);
       else setSuccess(result);
     } catch (requestError) {
-      const message = requestError.response?.data?.message || 'No fue posible registrar el pedido.';
-      setError(draft ? `El borrador #${draft.number} quedó guardado, pero no pudo enviarse: ${message}` : message);
+      setError(requestError.response?.data?.message || 'No fue posible registrar el pedido.');
     } finally {
       setSubmitting(false);
     }
@@ -631,7 +666,11 @@ export default function NewOrderPage() {
                     label="Fecha de entrega"
                     value={form.deliveryDate}
                     clearable={false}
-                    onChange={(value) => setForm((current) => ({ ...current, deliveryDate: value }))}
+                    onChange={(value) => {
+                      setForm((current) => ({ ...current, deliveryDate: value }));
+                      setCalendarDate(value);
+                      setAdditionalDates((current) => current.filter((date) => date !== value));
+                    }}
                   />
                 </Grid>
                 <Grid size={{ xs: 5, sm: 3 }}>
@@ -644,6 +683,27 @@ export default function NewOrderPage() {
                     slotProps={{ inputLabel: { shrink: true } }}
                     onChange={(event) => setForm((current) => ({ ...current, deliveryTime: event.target.value }))}
                   />
+                </Grid>
+                <Grid size={12}>
+                  <Stack spacing={1} alignItems="flex-start">
+                    <Button variant="outlined" startIcon={<PlusOutlined />} onClick={() => setProgrammingOpen(true)}>
+                      Programar fechas adicionales
+                    </Button>
+                    <Typography variant="body2" color="text.secondary">
+                      Se creará un pedido independiente por cada fecha, con los mismos productos, hora y datos de entrega.
+                    </Typography>
+                    {!!additionalDates.length && (
+                      <Stack direction="row" flexWrap="wrap" gap={1}>
+                        {additionalDates.map((date) => (
+                          <Chip
+                            key={date}
+                            label={moment(date, 'YYYY-MM-DD').format('DD/MM/YYYY')}
+                            onDelete={() => toggleAdditionalDate(date)}
+                          />
+                        ))}
+                      </Stack>
+                    )}
+                  </Stack>
                 </Grid>
                 <Grid size={12}>
                   <TextField
@@ -670,7 +730,12 @@ export default function NewOrderPage() {
                           const file = event.target.files?.[0];
                           event.target.value = '';
                           if (!file) return;
-                          if (!/\.pdf$/i.test(file.name) || file.size < 1 || file.size > MAX_PDF_BYTES || (file.type && file.type !== 'application/pdf')) {
+                          if (
+                            !/\.pdf$/i.test(file.name) ||
+                            file.size < 1 ||
+                            file.size > MAX_PDF_BYTES ||
+                            (file.type && file.type !== 'application/pdf')
+                          ) {
                             setPdfFile(null);
                             setError('Seleccione un PDF de hasta 3 MB.');
                             return;
@@ -683,9 +748,17 @@ export default function NewOrderPage() {
                     <Typography variant="body2" color="text.secondary">
                       {pdfFile?.name || existingPdfName || 'Archivo opcional · máximo 3 MB'}
                     </Typography>
-                    {pdfFile && <Button size="small" onClick={() => setPdfFile(null)}>Quitar selección</Button>}
+                    {pdfFile && (
+                      <Button size="small" onClick={() => setPdfFile(null)}>
+                        Quitar selección
+                      </Button>
+                    )}
                   </Stack>
-                  {existingPdfName && pdfFile && <Typography variant="caption" color="text.secondary">El PDF seleccionado reemplazará el del borrador.</Typography>}
+                  {existingPdfName && pdfFile && (
+                    <Typography variant="caption" color="text.secondary">
+                      El PDF seleccionado reemplazará el del borrador.
+                    </Typography>
+                  )}
                 </Grid>
               </Grid>
             </Paper>
@@ -839,6 +912,12 @@ export default function NewOrderPage() {
                 {selectedRequester?.name}
                 <br />
                 {form.deliveryDate || 'Sin fecha'} · {form.deliveryTime || 'Sin hora'}
+                {!!additionalDates.length && (
+                  <>
+                    <br />
+                    {additionalDates.length} {additionalDates.length === 1 ? 'fecha adicional' : 'fechas adicionales'}
+                  </>
+                )}
               </Alert>
               <Button
                 fullWidth
@@ -849,7 +928,7 @@ export default function NewOrderPage() {
                 onClick={requestCreateAndSend}
                 sx={{ bgcolor: ORANGE, '&:hover': { bgcolor: '#DF6100' } }}
               >
-                {submitting ? 'Procesando…' : 'Crear y enviar'}
+                {submitting ? 'Procesando…' : draftNumber ? 'Guardar y enviar' : 'Crear y enviar'}
               </Button>
               <Tooltip title="Guarda con estado 0 para enviarlo después">
                 <Button
@@ -857,7 +936,7 @@ export default function NewOrderPage() {
                   variant="outlined"
                   startIcon={<SaveOutlined />}
                   disabled={submitting || !cart.length || !requesterReady}
-                  onClick={() => create(false)}
+                  onClick={requestSave}
                 >
                   Guardar borrador
                 </Button>
@@ -871,6 +950,34 @@ export default function NewOrderPage() {
           </Paper>
         </Grid>
       </Grid>
+
+      <Dialog open={programmingOpen} onClose={() => setProgrammingOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle>Programar fechas adicionales</DialogTitle>
+        <DialogContent dividers>
+          <Typography variant="body2" color="text.secondary">
+            Selecciona cada fecha en el calendario. Puedes quitarla desde la lista. La fecha principal ya está incluida.
+          </Typography>
+          <LocalizationProvider dateAdapter={AdapterMoment} adapterLocale="es-cl" localeText={calendarLocale}>
+            <DateCalendar
+              value={calendarDate ? moment(calendarDate, 'YYYY-MM-DD', true) : null}
+              onChange={(value) => {
+                if (!value?.isValid()) return;
+                const date = value.format('YYYY-MM-DD');
+                setCalendarDate(date);
+                toggleAdditionalDate(date);
+              }}
+            />
+          </LocalizationProvider>
+          <Stack direction="row" flexWrap="wrap" gap={1}>
+            {additionalDates.map((date) => (
+              <Chip key={date} label={moment(date, 'YYYY-MM-DD').format('DD/MM/YYYY')} onDelete={() => toggleAdditionalDate(date)} />
+            ))}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setProgrammingOpen(false)}>Listo</Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog open={requesterDialog} onClose={() => setRequesterDialog(false)} fullWidth maxWidth="sm">
         <DialogTitle>Seleccionar solicitante</DialogTitle>
@@ -924,10 +1031,13 @@ export default function NewOrderPage() {
       </Dialog>
 
       <Dialog open={confirmSendOpen} onClose={() => !submitting && setConfirmSendOpen(false)} fullWidth maxWidth="xs">
-        <DialogTitle>Confirmar creación y envío</DialogTitle>
+        <DialogTitle>{draftNumber ? 'Confirmar cambios y envío' : 'Confirmar creación y envío'}</DialogTitle>
         <DialogContent dividers>
           <Stack spacing={1.5}>
-            <Alert severity="warning">El pedido se creará y quedará enviado al casino. Revisa el resumen antes de continuar.</Alert>
+            <Alert severity="warning">
+              Los pedidos de las fechas seleccionadas se guardarán y enviarán al casino en una sola operación. Revisa el resumen antes de
+              continuar.
+            </Alert>
             <Stack direction="row" justifyContent="space-between">
               <Typography color="text.secondary">Solicitante</Typography>
               <Typography variant="subtitle2" textAlign="right">
@@ -940,6 +1050,11 @@ export default function NewOrderPage() {
                 {form.deliveryDate} · {form.deliveryTime}
               </Typography>
             </Stack>
+            {!!additionalDates.length && (
+              <Typography variant="body2" color="text.secondary">
+                Fechas adicionales: {additionalDates.map((date) => moment(date, 'YYYY-MM-DD').format('DD/MM/YYYY')).join(', ')}
+              </Typography>
+            )}
             <Stack direction="row" justifyContent="space-between">
               <Typography color="text.secondary">Productos</Typography>
               <Typography variant="subtitle2">
@@ -967,11 +1082,51 @@ export default function NewOrderPage() {
             disabled={submitting}
             onClick={() => {
               setConfirmSendOpen(false);
-              create(true);
+              if (draftNumber && relatedDrafts) {
+                setPendingSend(true);
+                setScopeOpen(true);
+              } else create(true, false);
             }}
             sx={{ bgcolor: ORANGE, '&:hover': { bgcolor: '#DF6100' } }}
           >
             {submitting ? 'Enviando…' : 'Confirmar y enviar'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={scopeOpen} onClose={() => !submitting && setScopeOpen(false)} fullWidth maxWidth="sm">
+        <DialogTitle>Alcance de los cambios</DialogTitle>
+        <DialogContent dividers>
+          <Typography>
+            Este pedido tiene {relatedDrafts} {relatedDrafts === 1 ? 'borrador' : 'borradores'} más en la misma programación. ¿Quieres
+            aplicar los cambios solo a este pedido o también a los otros borradores?
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+            Los otros pedidos conservarán sus fechas. Los pedidos que ya fueron enviados no se modificarán.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button disabled={submitting} onClick={() => setScopeOpen(false)}>
+            Cancelar
+          </Button>
+          <Button
+            disabled={submitting}
+            onClick={() => {
+              setScopeOpen(false);
+              create(pendingSend, false);
+            }}
+          >
+            Solo este pedido
+          </Button>
+          <Button
+            variant="contained"
+            disabled={submitting}
+            onClick={() => {
+              setScopeOpen(false);
+              create(pendingSend, true);
+            }}
+          >
+            También los otros borradores
           </Button>
         </DialogActions>
       </Dialog>
@@ -981,18 +1136,29 @@ export default function NewOrderPage() {
           <Avatar sx={{ mx: 'auto', mb: 2, bgcolor: success?.status === 1 ? ORANGE : BLUE, width: 64, height: 64 }}>
             <CheckOutlined style={{ fontSize: 30 }} />
           </Avatar>
-          <Typography variant="h3">Pedido #{success?.number}</Typography>
+          <Typography variant="h3">
+            {success?.orders?.length > 1 ? `${success.orders.length} pedidos programados` : `Pedido #${success?.number}`}
+          </Typography>
           <Typography color="text.secondary" sx={{ mt: 1 }}>
-            {success?.status === 1 ? 'La solicitud fue enviada al casino.' : 'El borrador quedó guardado correctamente.'}
+            {success?.status === 1
+              ? 'La programación fue enviada al casino.'
+              : success?.orders?.length > 1
+                ? 'Los borradores quedaron guardados correctamente.'
+                : 'El borrador quedó guardado correctamente.'}
           </Typography>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 3 }}>
           <Button fullWidth variant="outlined" onClick={() => navigate('/dashboard/default')}>
             Volver al panel
           </Button>
-          {success?.status === 0 && (
+          {success?.status === 0 && success?.orders?.length === 1 && (
             <Button fullWidth variant="contained" disabled={submitting} onClick={sendSavedDraft} sx={{ bgcolor: ORANGE }}>
               Enviar ahora
+            </Button>
+          )}
+          {success?.orders?.length > 1 && (
+            <Button fullWidth variant="contained" onClick={() => navigate('/casino/pedidos/historial')} sx={{ bgcolor: ORANGE }}>
+              Ver pedidos
             </Button>
           )}
         </DialogActions>
