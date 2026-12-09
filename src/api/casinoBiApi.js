@@ -23,6 +23,9 @@ export const createCasinoOrderAlert = async (number, comment) =>
 export const receiveCasinoOrder = async (number) =>
   (await api.post(`/backendDocker/casino/bi/pedidos/${encodeURIComponent(number)}/recibir`)).data;
 
+export const cancelCasinoOrder = async (number) =>
+  (await api.post(`/backendDocker/casino/bi/pedidos/${encodeURIComponent(number)}/anular`)).data;
+
 export const evaluateCasinoOrder = async (number, payload) =>
   (await api.post(`/backendDocker/casino/pedidos/${encodeURIComponent(number)}/evaluacion`, payload)).data;
 

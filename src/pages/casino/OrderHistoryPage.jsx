@@ -41,6 +41,7 @@ import Typography from '@mui/material/Typography';
 import { PieChart } from '@mui/x-charts/PieChart';
 
 import { createCasinoOrderAlert, evaluateCasinoOrder, getOrderHistoryDetail, getOrdersHistory, receiveCasinoOrder } from 'api/casinoBiApi';
+import { cancelCasinoOrder } from 'api/casinoBiApi';
 import { useAuth } from 'contexts/AuthContext';
 import { hasProgram } from 'routes/PermissionRoute';
 import { exportRowsToExcel } from 'utils/listExport';
@@ -137,6 +138,9 @@ export default function OrderHistoryPage() {
   const [alertSaving, setAlertSaving] = useState(false);
   const [alertError, setAlertError] = useState('');
   const [receiveOrder, setReceiveOrder] = useState(null);
+  const [cancelOrder, setCancelOrder] = useState(null);
+  const [cancelSaving, setCancelSaving] = useState(false);
+  const [cancelError, setCancelError] = useState('');
   const [receiveSaving, setReceiveSaving] = useState(false);
   const [receiveError, setReceiveError] = useState('');
 
@@ -626,6 +630,19 @@ export default function OrderHistoryPage() {
                             <Chip size="small" variant="outlined" color={statusColor(order.status)} label={order.statusLabel} />
                           </TableCell>
                           <TableCell align="center">
+                            {[0, 1, 2].includes(order.status) && (
+                              <Button
+                                size="small"
+                                color="error"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setCancelError('');
+                                  setCancelOrder(order);
+                                }}
+                              >
+                                Anular pedido
+                              </Button>
+                            )}
                             <Tooltip
                               title={order.alertStatus === 2 ? 'Alerta vista' : order.alert ? 'Ver glosa de la alerta' : 'Registrar alerta'}
                             >
@@ -889,6 +906,38 @@ export default function OrderHistoryPage() {
             </Button>
           )}
           <Button onClick={closeDetail}>Cerrar</Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog open={Boolean(cancelOrder)} onClose={() => !cancelSaving && setCancelOrder(null)} fullWidth maxWidth="xs">
+        <DialogTitle>Anular pedido #{cancelOrder?.number}</DialogTitle>
+        <DialogContent>
+          <Typography>¿Confirmas la anulación de este pedido? Esta acción afecta solo a este pedido.</Typography>
+          {cancelError && <Alert severity="error">{cancelError}</Alert>}
+        </DialogContent>
+        <DialogActions>
+          <Button disabled={cancelSaving} onClick={() => setCancelOrder(null)}>
+            Volver
+          </Button>
+          <Button
+            color="error"
+            variant="contained"
+            disabled={cancelSaving}
+            onClick={async () => {
+              setCancelSaving(true);
+              setCancelError('');
+              try {
+                await cancelCasinoOrder(cancelOrder.number);
+                setCancelOrder(null);
+                await loadHistory();
+              } catch (error) {
+                setCancelError(error.response?.data?.message || 'No fue posible anular el pedido.');
+              } finally {
+                setCancelSaving(false);
+              }
+            }}
+          >
+            {cancelSaving ? 'Anulando…' : 'Confirmar anulación'}
+          </Button>
         </DialogActions>
       </Dialog>
       <Dialog open={Boolean(receiveOrder)} onClose={() => !receiveSaving && setReceiveOrder(null)} fullWidth maxWidth="xs">

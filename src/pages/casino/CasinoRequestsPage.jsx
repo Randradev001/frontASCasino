@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import moment from 'moment';
 import { useNavigate } from 'react-router-dom';
 
 import ArrowLeftOutlined from '@ant-design/icons/ArrowLeftOutlined';
@@ -248,6 +249,8 @@ export default function CasinoRequestsPage() {
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const [status, setStatus] = useState('active');
+  const [from, setFrom] = useState(() => moment().subtract(1, 'day').format('YYYY-MM-DD'));
+  const [to, setTo] = useState(() => moment().add(1, 'day').format('YYYY-MM-DD'));
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -277,13 +280,13 @@ export default function CasinoRequestsPage() {
     setLoading(true);
     setError('');
     try {
-      setData(await getCasinoRequests({ status, search: appliedSearch, page, pageSize: 10 }));
+      setData(await getCasinoRequests({ status, from, to, search: appliedSearch, page, pageSize: 10 }));
     } catch (requestError) {
       setError(requestError.response?.data?.message || 'No fue posible cargar las solicitudes del Casino.');
     } finally {
       setLoading(false);
     }
-  }, [status, appliedSearch, page]);
+  }, [status, from, to, appliedSearch, page]);
 
   const exportRequests = async (format) => {
     if (exporting || !data?.summary.total) return;
@@ -566,8 +569,30 @@ export default function CasinoRequestsPage() {
         }}
         sx={{ p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 3 }}
       >
-        <Grid container spacing={1.5} alignItems="center">
-          <Grid size={{ xs: 12, md: 6 }}>
+        <Grid container spacing={1.5} alignItems="center" sx={{ flexWrap: { lg: 'nowrap' } }}>
+          <Grid size={{ xs: 12, sm: 6, lg: 'auto' }} sx={{ width: { lg: 190 }, flexShrink: 0 }}>
+            <ChileDatePicker
+              label="Entrega desde"
+              value={from}
+              onChange={(value) => {
+                setFrom(value);
+                setPage(1);
+              }}
+              slotProps={{ textField: { fullWidth: true } }}
+            />
+          </Grid>
+          <Grid size={{ xs: 12, sm: 6, lg: 'auto' }} sx={{ width: { lg: 190 }, flexShrink: 0 }}>
+            <ChileDatePicker
+              label="Entrega hasta"
+              value={to}
+              onChange={(value) => {
+                setTo(value);
+                setPage(1);
+              }}
+              slotProps={{ textField: { fullWidth: true } }}
+            />
+          </Grid>
+          <Grid size={{ xs: 12, lg: 'grow' }} sx={{ minWidth: 0 }}>
             <TextField
               fullWidth
               size="small"
@@ -585,7 +610,7 @@ export default function CasinoRequestsPage() {
               }}
             />
           </Grid>
-          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+          <Grid size={{ xs: 12, sm: 6, lg: 'auto' }} sx={{ width: { lg: 210 }, flexShrink: 0 }}>
             <TextField
               select
               fullWidth
@@ -614,8 +639,8 @@ export default function CasinoRequestsPage() {
               ))}
             </TextField>
           </Grid>
-          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-            <Stack direction="row" spacing={1} justifyContent="flex-end">
+          <Grid size={{ xs: 12, sm: 6, lg: 'auto' }} sx={{ flexShrink: 0 }}>
+            <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ whiteSpace: 'nowrap' }}>
               <Button type="submit" variant="contained" sx={{ bgcolor: BLUE }}>
                 Buscar
               </Button>
