@@ -146,7 +146,8 @@ export const buildAuthorizedMenu = (systems = [], canManageSecurity = false) => 
               .filter(
                 (program) =>
                   program.url &&
-                  (canManageSecurity || !program.url.startsWith('/seguridad/') || program.url === '/seguridad/empresas')
+                  (canManageSecurity || !program.url.startsWith('/seguridad/')
+                    || program.url === '/seguridad/empresas' || program.url === '/seguridad/usuarios')
               )
               .map((program) => ({
                 id: `program-${system.sistCod}-${module.modCod}-${program.progCod}`,

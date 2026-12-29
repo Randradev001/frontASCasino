@@ -34,7 +34,17 @@ import {
 
 const getErrorMessage = (error, fallback) => error?.response?.data?.message || error?.message || fallback;
 
-export default function RoleAssignmentDialog({ open, user, companyCode, targetCompanyCode, onClose, onChanged, onConfigureRole, onNotify }) {
+export default function RoleAssignmentDialog({
+  open,
+  user,
+  canManageSecurity = false,
+  companyCode,
+  targetCompanyCode,
+  onClose,
+  onChanged,
+  onConfigureRole,
+  onNotify
+}) {
   const queryClient = useQueryClient();
   const [availableSearch, setAvailableSearch] = useState('');
   const [assignedSearch, setAssignedSearch] = useState('');
@@ -77,7 +87,7 @@ export default function RoleAssignmentDialog({ open, user, companyCode, targetCo
   const availableRows = useMemo(
     () =>
       (userRoles?.roles || [])
-        .filter((role) => !role.assigned)
+        .filter((role) => !role.assigned && role.assignable !== false)
         .map((role) => ({
           ...role,
           ROLCod: String(role.ROLCod || '').trim(),
@@ -184,7 +194,7 @@ export default function RoleAssignmentDialog({ open, user, companyCode, targetCo
     }
   ];
 
-  const assignedColumns = [
+  const adminAssignedColumns = [
     ...baseColumns,
     {
       field: 'configure',
@@ -255,11 +265,12 @@ export default function RoleAssignmentDialog({ open, user, companyCode, targetCo
       )
     }
   ];
+  const assignedColumns = canManageSecurity ? adminAssignedColumns : baseColumns;
 
   return (
     <>
       <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="lg">
-        <DialogTitle>Administrar roles del usuario</DialogTitle>
+        <DialogTitle>{canManageSecurity ? 'Administrar roles del usuario' : 'Asignar roles al usuario'}</DialogTitle>
         <Divider />
 
         <DialogContent sx={{ p: 3 }}>
@@ -268,13 +279,23 @@ export default function RoleAssignmentDialog({ open, user, companyCode, targetCo
               <Typography variant="subtitle1">{userLabel || 'Usuario no seleccionado'}</Typography>
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                 <Chip size="small" color="primary" label={`${Number(totals.assignedRoles || 0)} roles`} />
-                <Chip size="small" variant="outlined" label={`${Number(totals.directSystems || 0)} sistemas directos`} />
-                <Chip size="small" variant="outlined" label={`${Number(totals.directModules || 0)} módulos directos`} />
-                <Chip size="small" variant="outlined" label={`${Number(totals.directPrograms || 0)} programas directos`} />
+                {canManageSecurity && (
+                  <>
+                    <Chip size="small" variant="outlined" label={`${Number(totals.directSystems || 0)} sistemas directos`} />
+                    <Chip size="small" variant="outlined" label={`${Number(totals.directModules || 0)} módulos directos`} />
+                    <Chip size="small" variant="outlined" label={`${Number(totals.directPrograms || 0)} programas directos`} />
+                  </>
+                )}
               </Stack>
             </Stack>
 
-            {Number(totals.directPrograms || 0) > 0 && (
+            {!canManageSecurity && (
+              <Alert severity="info">
+                Aquí solo puede asignar roles existentes. Para quitar roles, editar sus permisos, asignar roles administrativos o cambiar permisos directos se requiere administración de Seguridad.
+              </Alert>
+            )}
+
+            {canManageSecurity && Number(totals.directPrograms || 0) > 0 && (
               <Alert severity="info">Los accesos directos se mantienen separados de los roles y no se modifican desde este diálogo.</Alert>
             )}
 
@@ -376,6 +397,7 @@ export default function RoleAssignmentDialog({ open, user, companyCode, targetCo
 RoleAssignmentDialog.propTypes = {
   open: PropTypes.bool.isRequired,
   user: PropTypes.object,
+  canManageSecurity: PropTypes.bool,
   companyCode: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
   targetCompanyCode: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
   onClose: PropTypes.func.isRequired,

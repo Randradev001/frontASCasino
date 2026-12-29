@@ -4,6 +4,7 @@ import Loadable from 'components/Loadable';
 import DashboardLayout from 'layout/Dashboard';
 import ProtectedRoute from './ProtectedRoute';
 import ProgramPermissionRoute from './ProgramPermissionRoute';
+import SecurityAdminOrProgramRoute from './SecurityAdminOrProgramRoute';
 import SecurityAdminRoute from './SecurityAdminRoute';
 import PermissionRoute from './PermissionRoute';
 import HomeRoute from './HomeRoute';
@@ -95,9 +96,9 @@ const MainRoutes = {
     {
       path: 'seguridad/usuarios',
       element: (
-        <SecurityAdminRoute>
+        <SecurityAdminOrProgramRoute system={1} module={1} program={5}>
           <SecurityCatalogPage catalogName="usuarios" />
-        </SecurityAdminRoute>
+        </SecurityAdminOrProgramRoute>
       )
     },
     {

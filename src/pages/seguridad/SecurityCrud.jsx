@@ -49,6 +49,7 @@ import {
   updateSecurityCatalog
 } from 'api/seguridadCatalogosApi';
 import { useAuth } from 'contexts/AuthContext';
+import { hasProgram } from 'routes/PermissionRoute';
 import { gxSecurityConfig } from './gxSecurityConfig';
 import RoleAssignmentDialog from './RoleAssignmentDialog';
 import RolePermissionsDialog from './RolePermissionsDialog';
@@ -560,7 +561,10 @@ const MaestroForm = ({ config, mode, initialData, fixedValues, optionSets, isSub
 
 const SecurityCrud = ({ catalogName }) => {
   const baseConfig = gxSecurityConfig[catalogName];
-  const { company } = useAuth();
+  const { company, session } = useAuth();
+  const canManageSecurity = Boolean(session?.security?.canManage);
+  const canAssignRoles = canManageSecurity || hasProgram(session?.permissions, 1, 1, 5);
+  const canManageUserRecords = canManageSecurity || (catalogName === 'usuarios' && hasProgram(session?.permissions, 1, 1, 5));
   const config = useMemo(() => {
     if (!baseConfig?.sessionCompanyField) return baseConfig;
     return {
@@ -776,7 +780,7 @@ const SecurityCrud = ({ catalogName }) => {
         headerAlign: 'center',
         renderCell: (params) => (
           <Stack direction="row" spacing={1}>
-            {!config.disableEdit && (
+            {!config.disableEdit && (!config.roleAssignmentManager || canManageUserRecords) && (
               <Tooltip title="Editar">
                 <Button
                   size="small"
@@ -821,35 +825,37 @@ const SecurityCrud = ({ catalogName }) => {
               </Tooltip>
             )}
 
-            <Tooltip title="Eliminar">
-              <Button
-                size="small"
-                variant="text"
-                color="error"
-                onClick={() => setDeleteRow(params.row)}
-                sx={{ minWidth: 36 }}
-                aria-label="Eliminar registro"
-              >
-                <DeleteOutlined />
-              </Button>
-            </Tooltip>
+            {(!config.roleAssignmentManager || canManageSecurity) && (
+              <Tooltip title="Eliminar">
+                <Button
+                  size="small"
+                  variant="text"
+                  color="error"
+                  onClick={() => setDeleteRow(params.row)}
+                  sx={{ minWidth: 36 }}
+                  aria-label="Eliminar registro"
+                >
+                  <DeleteOutlined />
+                </Button>
+              </Tooltip>
+            )}
 
-            {config.roleAssignmentManager && (
-              <Tooltip title="Administrar roles">
+            {config.roleAssignmentManager && canAssignRoles && (
+              <Tooltip title={canManageSecurity ? 'Administrar roles' : 'Asignar roles'}>
                 <Button
                   size="small"
                   variant="text"
                   color="secondary"
                   onClick={() => setRoleAssignmentUser(params.row)}
                   sx={{ minWidth: 36 }}
-                  aria-label={'Administrar roles de ' + params.row.UsuLogin}
+                  aria-label={(canManageSecurity ? 'Administrar roles de ' : 'Asignar roles a ') + params.row.UsuLogin}
                 >
                   <UserAddOutlined />
                 </Button>
               </Tooltip>
             )}
 
-            {config.userAssignmentsManager && (
+            {config.userAssignmentsManager && canManageSecurity && (
               <Tooltip title="Administrar sistemas, módulos y programas">
                 <Button
                   size="small"
@@ -884,6 +890,9 @@ const SecurityCrud = ({ catalogName }) => {
       config.rolePermissionsFromAssignment,
       config.rolePermissionsManager,
       config.userAssignmentsManager,
+      canAssignRoles,
+      canManageUserRecords,
+      canManageSecurity,
       navigate
     ]
   );
@@ -1037,14 +1046,16 @@ const SecurityCrud = ({ catalogName }) => {
               onNotify={handleExportNotify}
             />
 
-            <Button
-              variant="contained"
-              startIcon={<PlusOutlined />}
-              disabled={config.targetCompanyFilter && !requiredFiltersReady}
-              onClick={handleOpenCreate}
-            >
-              {config.createLabel || 'Nuevo'}
-            </Button>
+            {(!config.roleAssignmentManager || canManageUserRecords) && (
+              <Button
+                variant="contained"
+                startIcon={<PlusOutlined />}
+                disabled={config.targetCompanyFilter && !requiredFiltersReady}
+                onClick={handleOpenCreate}
+              >
+                {config.createLabel || 'Nuevo'}
+              </Button>
+            )}
           </Stack>
         </Stack>
 
@@ -1126,6 +1137,7 @@ const SecurityCrud = ({ catalogName }) => {
         <RoleAssignmentDialog
           open={Boolean(roleAssignmentUser)}
           user={roleAssignmentUser}
+          canManageSecurity={canManageSecurity}
           companyCode={company?.empCod}
           targetCompanyCode={config.targetCompanyFilter ? roleAssignmentUser?.targetEmpCod : undefined}
           onClose={() => setRoleAssignmentUser(null)}
